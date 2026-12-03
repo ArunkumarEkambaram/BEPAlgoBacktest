@@ -116,6 +116,7 @@
       <li><b>Wait:</b> otherwise buy when price comes back to BEP + <span data-p="pullback_threshold"></span> (155), within <span data-p="wait_candles"></span> candle(s) after the crossing candle; if it doesn't, no order.</li>
       <li><b>Stop loss:</b> a 5-min candle closes below BEP − <span data-p="sl_buffer"></span> (145). Max loss <span data-p="max_sl_points"></span> points from entry.</li>
       <li><b>Target:</b> entry + <span data-p="target_points"></span>. <b>Trail:</b> at entry + <span data-p="trail_trigger_points"></span> the stop moves to cost (152.5 → 172.5 → SL 152.5).</li>
+      <li><b>One position at a time</b> (checkbox): while a trade is running, signals on other strikes are blocked.</li>
       <li><b>Session:</b> signals from the <span data-p="first_signal_time"></span> candle; no new signals after <span data-p="last_signal_time"></span>; open trades close at the <span data-p="square_off_time"></span> candle.</li>
     </ul>
   </section>

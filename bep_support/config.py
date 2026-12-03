@@ -45,6 +45,10 @@ class StrategyParams:
 
     # ---- Session / risk ----
     max_trades_per_leg: int = 2           # per strike+side per day
+    # True: while one trade is running, no other strike/side may enter.
+    # Signals that come up meanwhile are logged as "blocked". A pullback
+    # order can still fill later in its waiting window once the slot is free.
+    one_position_at_a_time: bool = False
     # Signals are only taken from candles starting between these times.
     # Set first_signal_time to 09:20 to skip the 09:15 candle (e.g. on a big
     # gap-up / gap-down open).
