@@ -127,7 +127,10 @@ def run_leg(candles: list, bep: float, p: StrategyParams,
                         log(c, "signal", f"close {c.close}, BEP {bep}, gap {gap:.2f}")
 
             elif state == PENDING:          # first candle after the signal
-                if c.open < bep - p.sl_buffer:
+                if c.ts.time() >= p.square_off_time:
+                    log(c, "no_pullback", "square-off time reached before entry")
+                    state, signal = IDLE, None
+                elif c.open < bep - p.sl_buffer:
                     log(c, "opened_below_sl", f"open {c.open} < {bep - p.sl_buffer:.2f}")
                     state, signal = IDLE, None
                     reprocess = True        # this candle may itself be a new signal

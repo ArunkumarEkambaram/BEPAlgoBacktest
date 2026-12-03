@@ -182,3 +182,10 @@ def test_rupee_pnl_uses_lot_size():
     trades, _ = run(bars((148, 153, 146, 152), (152.5, 165, 151, 164), (164, 185, 163, 180),
                          (180, 181, 179, 180)))
     assert trades[0].pnl == pytest.approx(30.0 * P.lot_size)
+
+
+def test_no_entry_on_or_after_square_off_candle():
+    params = StrategyParams(last_signal_time=datetime.strptime("15:20", "%H:%M").time())
+    trades, events = run(bars((148, 153, 146, 152), (152, 156, 151, 155), (155, 158, 154, 157),
+                              start="15:10"), params)
+    assert trades == [] and "no_pullback" in kinds(events)

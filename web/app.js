@@ -123,7 +123,9 @@ $("#run-form").addEventListener("submit", async (e) => {
     state.run = data; state.selected = null;
     fillRuleText(data.params);
     render();
-    st.textContent = `Done: ${data.dates.length} date(s) requested, ${data.per_day.length} with data, ${data.trades.length} trade(s).`;
+    st.textContent = `Done: ${data.dates.length} date(s) requested, ${data.per_day.length} with data, ${data.trades.length} trade(s).`
+      + (data.errors.length ? ` ${data.errors.length} warning(s), first: ${data.errors[0]}` : "");
+    if (!data.per_day.length) st.className = "error";
   } catch (err) {
     st.className = "error"; st.textContent = "Error: " + err.message;
   } finally {
