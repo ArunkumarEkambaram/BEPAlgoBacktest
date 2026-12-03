@@ -1,0 +1,141 @@
+# BEP Support Backtest
+
+Backtests the **BEP Support** strategy on NIFTY weekly options, one leg at a time.
+Every strike's CE and PE are traded on their own against the strike's BEP.
+There is **no pair (CE+PE) logic** in this project.
+
+```
+BEP (per strike) = (CE previous-day close + PE previous-day close) / 2
+```
+
+## Strategy rules (defaults)
+
+Example: **25500CE, BEP = 150**, 5-minute candles.
+
+| Step | Rule | Example |
+|---|---|---|
+| Signal | A candle trades at/below BEP (LOW ≤ BEP) and **closes above** BEP | crosses 150, closes 152 |
+| Gap filter | Signal candle closes **more than 15** above BEP → ignore | close > 165 → ignored *(b)* |
+| Entry: near | Next candle OPEN ≤ BEP + 10 → buy at that open | close 152, next open 152.5 → buy 152.5 *(a)* |
+| Entry: far | Next candle OPEN > BEP + 10 → wait for price to come back to BEP + 5 and buy there | close 161 → buy at 155 *(c)* |
+| No pullback | Price doesn't come back to BEP + 5 within 3 candles of the crossing candle → no order | *(d)* |
+| Stop loss | A 5-min candle **closes** below BEP − 5 → exit at that close | close < 145 |
+| Max SL | Loss capped at 15 points from entry (intrabar) | entry 152.5 → hard stop 137.5 |
+| Target | Entry + 30 | 152.5 → 182.5 |
+| Trail | Once HIGH reaches entry + 20, the stop moves to cost | 172.5 reached → SL 152.5 |
+| EOD | Open trades are closed at the 15:15 candle close | |
+
+Choices the original spec left open (every one can be changed, see `bep_support/config.py`):
+
+- **Waiting window**: the pullback order lives for 3 candles after the candle that crossed BEP (`--wait-candles`).
+- **Next open below BEP − 5**: the setup counts as broken and no order is placed.
+- **Trail stop**: hit intrabar (LOW ≤ cost, exit at cost). Use `--trail-on-close true` to need a 5-min close at or below cost instead.
+- **Candle colour**: not required. Use `--require-green true` to also need CLOSE > OPEN on the signal candle.
+- **Re-entries**: up to 2 trades per strike and side per day (`--max-trades-per-leg`).
+- **Session**: no new signals after 15:00. Square-off is on the 15:15 candle.
+- **Same-candle ties**: 5-min candles don't show what happened first inside the candle, so the backtest takes the worse case. Stops are checked before the target. A trail armed on a candle protects only from the next candle on. On a pullback-fill candle the target and trail are not checked.
+- **P&L**: shown in points and in rupees (points × `--lot-size`, default 65). Brokerage and slippage are not included.
+
+## Project layout
+
+```
+bep_support/
+  config.py        all strategy parameters (StrategyParams) + universe settings
+  strategy.py      the rules: pure state machine for one leg on one day
+  engine.py        runs every leg of every day
+  data_sources.py  CsvSource (offline) and UpstoxSource (API)
+  report.py        summary stats, signal funnel, CSV export
+  models.py        Candle / Trade / Event / DayData
+run_backtest.py    command-line runner
+webapp.py          browser UI server (Flask); page files in web/
+tests/             scenario tests for examples (a)-(d), SL, max SL, trail, target, EOD
+tools/make_sample_data.py   writes SYNTHETIC demo data into sample_data/
+```
+
+## Install
+
+```bash
+pip install -r requirements.txt
+```
+
+## View in the browser
+
+```bash
+python webapp.py
+```
+
+Open **http://127.0.0.1:8050** in a browser. To open it from another computer on your network, run `python webapp.py --host 0.0.0.0` and use this machine's IP address.
+
+The page has:
+
+- **Run form**: pick CSV folder or Upstox (paste the token; it is used for that run only and never saved), the date range, ATM ± strikes, and every strategy parameter under *Strategy parameters*.
+- **Summary tiles**: total points and ₹ P&L, trades, win rate, average win/loss, profit factor, max drawdown.
+- **Cumulative points chart**: hover to see each trade.
+- **Day by day** table.
+- **Trades** table: filter by date, CE/PE and exit reason; click a header to sort. Click a trade to open its **candle chart**, with BEP, BEP+5, the SL close level, entry, target, max SL and trail level drawn on it, and that leg's signal log beneath.
+- **Signal log**: every signal, including ignored, no-pullback and opened-below-SL ones.
+- **trades.csv / events.csv** download buttons.
+
+## Run from the command line
+
+Offline, on the bundled **synthetic** sample (made-up prices, only for trying the tool; 25500CE shows example (c) on 2026-12-01 and (d) on 2026-12-02):
+
+```bash
+python run_backtest.py --csv sample_data
+```
+
+With Upstox data (pre-generated access token):
+
+```bash
+export UPSTOX_ACCESS_TOKEN=your_token
+```
+
+```bash
+python run_backtest.py --upstox --from 2026-11-03 --to 2026-11-28 --strike-range 5
+```
+
+Strikes are ATM ± `--strike-range` around the NIFTY 09:15 open of each day. The expiry is the nearest one on or after the date. Past (expired) contracts are read through Upstox's expired-instruments API, which needs an Upstox plan that includes it.
+
+Override any rule from the command line, for example:
+
+```bash
+python run_backtest.py --csv sample_data --wait-candles 2 --trail-on-close true
+```
+
+The run prints a summary to the terminal and writes these files to `--out` (default `results/`):
+
+- `trades.csv`: one row per trade, with signal, entry type, entry, SL levels, target, exit, reason, points and P&L.
+- `events.csv`: the signal log, including signals that were ignored (`ignored_gap`), never filled (`no_pullback`) or broken (`opened_below_sl`).
+
+## CSV format
+
+One folder per trading day: `<root>/<YYYY-MM-DD>/`
+
+`candles.csv`
+```
+timestamp,strike,option_type,open,high,low,close
+2026-12-01 09:15,25500,CE,148,153,146,152
+```
+
+`bep.csv` takes either form:
+```
+strike,bep
+25500,150
+```
+```
+strike,ce_prev_close,pe_prev_close
+25500,140.5,159.5
+```
+
+`meta.csv` is optional. With `underlying_open` set, `--strike-range` is applied.
+```
+key,value
+expiry,2026-12-08
+underlying_open,25510
+```
+
+## Tests
+
+```bash
+python -m pytest -q
+```
