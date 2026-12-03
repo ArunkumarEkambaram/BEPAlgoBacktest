@@ -113,6 +113,8 @@ def run():
             errors.append(f"{date}: {e}")
             continue
         errors += [f"{date}: {e}" for e in day.errors]
+        for e in day.errors:
+            print(f"[warning] {date}: {e}")
         if not day.candles:
             continue
         t, ev = run_day(day, params)

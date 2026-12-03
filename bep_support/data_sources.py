@@ -180,13 +180,21 @@ class UpstoxSource:
     def candles(self, key: str, frm: str, to: str, unit: str = "minutes",
                 interval: int = config.CANDLE_MINUTES, expired: bool = False) -> list:
         enc = quote(key, safe="")
+        today = datetime.now(IST).strftime("%Y-%m-%d")
         if expired:
             iv = "day" if unit == "days" else f"{interval}minute"
             url = f"{BASE_V2}/expired-instruments/historical-candle/{enc}/{iv}/{to}/{frm}"
+        elif unit == "minutes" and frm == to == today:
+            # The historical endpoint only holds completed days; today's
+            # candles come from the intraday endpoint.
+            url = f"{BASE_V3}/historical-candle/intraday/{enc}/{unit}/{interval}"
         else:
             url = f"{BASE_V3}/historical-candle/{enc}/{unit}/{interval}/{to}/{frm}"
         data = self._get(url) or {}
-        return sorted((_to_candle(r) for r in data.get("candles", [])), key=lambda c: c.ts)
+        out = sorted((_to_candle(r) for r in data.get("candles", [])), key=lambda c: c.ts)
+        if unit == "minutes" and frm == to:
+            out = [c for c in out if c.ts.strftime("%Y-%m-%d") == frm]
+        return out
 
     def prev_close(self, key: str, date: str, expired: bool) -> float:
         d = datetime.strptime(date, "%Y-%m-%d")
@@ -206,7 +214,8 @@ class UpstoxSource:
             expired = day.expiry in self._expired
             index = self.candles(self.underlying, date, date)
             if not index:
-                day.errors.append(f"No index candles for {date} (holiday?)")
+                day.errors.append(f"No NIFTY index candles for {date} "
+                                  f"(holiday, weekend, or market not open yet?)")
                 return day
             day.underlying_open = index[0].open
             mapping = self.contracts(day.expiry)
