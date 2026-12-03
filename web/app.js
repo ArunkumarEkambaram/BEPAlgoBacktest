@@ -17,6 +17,8 @@ const PARAM_LABELS = {
   trail_trigger_points: "Trail to cost at + (pts)",
   trail_on_close: "Cost stop needs candle close",
   max_trades_per_leg: "Max trades per strike side / day",
+  one_position_at_a_time: "One position at a time (no new order while a trade is running)",
+  first_signal_time: "First signal from (candle start)",
   last_signal_time: "No new signals after",
   square_off_time: "Square-off candle",
   lot_size: "Lot size (₹ P&L)",
@@ -179,7 +181,7 @@ function renderChips(r) {
   };
   add("Exits", r.summary.exit_reasons, REASONS);
   add("Entries", r.summary.entry_types, { next_open: "next open", pullback: "pullback" });
-  add("Signals", r.funnel, { signal: "signals", ignored_gap: "ignored (gap)", no_pullback: "no pullback", opened_below_sl: "opened below SL", entry: "entries" });
+  add("Signals", r.funnel, { signal: "signals", ignored_gap: "ignored (gap)", no_pullback: "no pullback", opened_below_sl: "opened below SL", blocked: "blocked (position open)", entry: "entries" });
 }
 
 /* ---------------- equity line ---------------- */

@@ -45,12 +45,21 @@ class StrategyParams:
 
     # ---- Session / risk ----
     max_trades_per_leg: int = 2           # per strike+side per day
+    # True: while one trade is running, no other strike/side may enter.
+    # Signals that come up meanwhile are logged as "blocked". A pullback
+    # order can still fill later in its waiting window once the slot is free.
+    one_position_at_a_time: bool = False
+    # Signals are only taken from candles starting between these times.
+    # Set first_signal_time to 09:20 to skip the 09:15 candle (e.g. on a big
+    # gap-up / gap-down open).
+    first_signal_time: time = time(9, 15)
     last_signal_time: time = time(15, 0)  # no new signals after this candle start
     square_off_time: time = time(15, 15)  # close any open trade on this candle's close
     lot_size: int = 65                    # NIFTY lot size, for rupee P&L
 
     def as_dict(self) -> dict:
         d = asdict(self)
+        d["first_signal_time"] = self.first_signal_time.strftime("%H:%M")
         d["last_signal_time"] = self.last_signal_time.strftime("%H:%M")
         d["square_off_time"] = self.square_off_time.strftime("%H:%M")
         return d

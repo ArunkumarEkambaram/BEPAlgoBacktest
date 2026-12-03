@@ -37,126 +37,156 @@ def is_signal(c: Candle, bep: float, p: StrategyParams) -> bool:
     return crossed and (c.close > c.open or not p.require_green)
 
 
-def run_leg(candles: list, bep: float, p: StrategyParams,
-            strike: int = 0, option_type: str = "", date: str = ""):
-    """Returns (trades, events) for one leg."""
-    trades, events = [], []
-    state = IDLE
-    signal = None          # (index, candle) of the active signal
-    trade = None
-    trailed = False
+class LegSim:
+    """
+    One leg (strike + CE/PE) stepped one candle at a time, so the engine can
+    run many legs side by side and veto entries (one position at a time).
+    """
 
-    def log(c, kind, detail):
-        events.append(Event(date, strike, option_type, c.hhmm, kind, detail))
+    def __init__(self, candles: list, bep: float, p: StrategyParams,
+                 strike: int = 0, option_type: str = "", date: str = ""):
+        self.candles, self.bep, self.p = candles, bep, p
+        self.strike, self.option_type, self.date = strike, option_type, date
+        self.trades, self.events = [], []
+        self.state = IDLE
+        self.signal = None          # (index, candle) of the active signal
+        self.trade = None
+        self.trailed = False
+        self.blocked_logged = False
 
-    def open_trade(c, price, entry_type):
-        nonlocal trade, trailed, state
-        sig = signal[1]
-        trade = Trade(
-            date=date, strike=strike, option_type=option_type, bep=round(bep, 2),
+    # ------------------------------------------------------------ helpers
+    def log(self, c, kind, detail):
+        self.events.append(Event(self.date, self.strike, self.option_type, c.hhmm, kind, detail))
+
+    def _cancel(self):
+        self.state, self.signal, self.blocked_logged = IDLE, None, False
+
+    def _blocked(self, c):
+        if not self.blocked_logged:
+            self.log(c, "blocked", "another position is open (one position at a time)")
+            self.blocked_logged = True
+
+    def _open(self, c, price, entry_type):
+        p, bep, sig = self.p, self.bep, self.signal[1]
+        self.trade = Trade(
+            date=self.date, strike=self.strike, option_type=self.option_type, bep=round(bep, 2),
             signal_time=sig.hhmm, signal_close=sig.close, entry_type=entry_type,
             entry_time=c.hhmm, entry_price=round(price, 2),
             initial_sl=round(bep - p.sl_buffer, 2),
             hard_sl=round(price - p.max_sl_points, 2),
             target=round(price + p.target_points, 2),
         )
-        trailed = False
-        state = IN_TRADE
-        log(c, "entry", f"{entry_type} @ {trade.entry_price}")
+        self.trailed = False
+        self.blocked_logged = False
+        self.state = IN_TRADE
+        self.log(c, "entry", f"{entry_type} @ {self.trade.entry_price}")
 
-    def close_trade(c, price, reason):
-        nonlocal trade, state
-        trade.trailed = trailed
-        trade.close(c.hhmm, price, reason, p.lot_size)
-        trades.append(trade)
-        log(c, "exit", f"{reason} @ {trade.exit_price} ({trade.points:+.2f})")
-        trade = None
-        state = IDLE
+    def _close(self, c, price, reason):
+        t = self.trade
+        t.trailed = self.trailed
+        t.close(c.hhmm, price, reason, self.p.lot_size)
+        self.trades.append(t)
+        self.log(c, "exit", f"{reason} @ {t.exit_price} ({t.points:+.2f})")
+        self.trade = None
+        self.state = IDLE
 
-    def manage(c, check_upside=True):
-        """Exit checks for an open trade on candle c. Returns True if closed."""
-        nonlocal trailed
-        e = trade.entry_price
+    def _manage(self, c, check_upside=True):
+        """Exit checks for the open trade on candle c."""
+        p, e = self.p, self.trade.entry_price
         # 1. intrabar stop: cost once trailed, else the max-SL cap
-        if trailed and not p.trail_on_close:
-            if c.low <= e:
-                close_trade(c, min(c.open, e), "trail_sl")
-                return True
+        if self.trailed and not p.trail_on_close and c.low <= e:
+            return self._close(c, min(c.open, e), "trail_sl")
         hard = e - p.max_sl_points
         if c.low <= hard:
-            close_trade(c, min(c.open, hard), "max_sl")
-            return True
+            return self._close(c, min(c.open, hard), "max_sl")
         # 2. target
         if check_upside and c.high >= e + p.target_points:
-            close_trade(c, max(c.open, e + p.target_points), "target")
-            return True
+            return self._close(c, max(c.open, e + p.target_points), "target")
         # 3. candle-close stops
-        if c.close < bep - p.sl_buffer:
-            close_trade(c, c.close, "trail_sl" if trailed else "sl_close")
-            return True
-        if trailed and p.trail_on_close and c.close <= e:
-            close_trade(c, c.close, "trail_sl")
-            return True
+        if c.close < self.bep - p.sl_buffer:
+            return self._close(c, c.close, "trail_sl" if self.trailed else "sl_close")
+        if self.trailed and p.trail_on_close and c.close <= e:
+            return self._close(c, c.close, "trail_sl")
         # 4. arm the trail (effective from the next candle)
-        if check_upside and not trailed and c.high >= e + p.trail_trigger_points:
-            trailed = True
-            log(c, "trail", f"high {c.high} >= {e + p.trail_trigger_points:.2f}, SL -> cost {e}")
+        if check_upside and not self.trailed and c.high >= e + p.trail_trigger_points:
+            self.trailed = True
+            self.log(c, "trail", f"high {c.high} >= {e + p.trail_trigger_points:.2f}, SL -> cost {e}")
         # 5. end of day
         if c.ts.time() >= p.square_off_time:
-            close_trade(c, c.close, "eod")
-            return True
-        return False
+            self._close(c, c.close, "eod")
 
-    for i, c in enumerate(candles):
+    # ------------------------------------------------------------ step
+    def step(self, i: int, can_enter: bool = True):
+        """Process candle i. can_enter=False vetoes a new entry on this candle."""
+        c, p, bep = self.candles[i], self.p, self.bep
         reprocess = True
         while reprocess:
             reprocess = False
 
-            if state == IDLE:
-                if (len(trades) < p.max_trades_per_leg
-                        and c.ts.time() <= p.last_signal_time
-                        and i + 1 < len(candles)
+            if self.state == IDLE:
+                if (len(self.trades) < p.max_trades_per_leg
+                        and p.first_signal_time <= c.ts.time() <= p.last_signal_time
+                        and i + 1 < len(self.candles)
                         and is_signal(c, bep, p)):
                     gap = c.close - bep
                     if gap > p.max_signal_gap:
-                        log(c, "ignored_gap",
-                            f"close {c.close} is {gap:.2f} above BEP {bep} (> {p.max_signal_gap})")
+                        self.log(c, "ignored_gap",
+                                 f"close {c.close} is {gap:.2f} above BEP {bep} (> {p.max_signal_gap})")
                     else:
-                        signal = (i, c)
-                        state = PENDING
-                        log(c, "signal", f"close {c.close}, BEP {bep}, gap {gap:.2f}")
+                        self.signal = (i, c)
+                        self.state = PENDING
+                        self.log(c, "signal", f"close {c.close}, BEP {bep}, gap {gap:.2f}")
 
-            elif state == PENDING:          # first candle after the signal
+            elif self.state == PENDING:          # first candle after the signal
                 if c.ts.time() >= p.square_off_time:
-                    log(c, "no_pullback", "square-off time reached before entry")
-                    state, signal = IDLE, None
+                    self.log(c, "no_pullback", "square-off time reached before entry")
+                    self._cancel()
                 elif c.open < bep - p.sl_buffer:
-                    log(c, "opened_below_sl", f"open {c.open} < {bep - p.sl_buffer:.2f}")
-                    state, signal = IDLE, None
+                    self.log(c, "opened_below_sl", f"open {c.open} < {bep - p.sl_buffer:.2f}")
+                    self._cancel()
                     reprocess = True        # this candle may itself be a new signal
                 elif c.open - bep <= p.entry_gap:
-                    open_trade(c, c.open, "next_open")
-                    manage(c)               # filled at the open: whole candle counts
+                    if can_enter:
+                        self._open(c, c.open, "next_open")
+                        self._manage(c)     # filled at the open: whole candle counts
+                    else:
+                        self._blocked(c)
+                        self._cancel()      # the open has passed; signal dropped
                 else:
-                    state = WAITING
+                    self.state = WAITING
                     reprocess = True        # same candle may already pull back
 
-            elif state == WAITING:
+            elif self.state == WAITING:
                 limit = bep + p.pullback_threshold
                 if c.ts.time() >= p.square_off_time:
-                    log(c, "no_pullback", "square-off time reached while waiting")
-                    state, signal = IDLE, None
-                elif c.low <= limit:
-                    open_trade(c, min(c.open, limit), "pullback")
-                    manage(c, check_upside=False)
-                elif i - signal[0] >= p.wait_candles:
-                    log(c, "no_pullback",
-                        f"low {c.low} never reached {limit:.2f} within {p.wait_candles} candle(s)")
-                    state, signal = IDLE, None
+                    self.log(c, "no_pullback", "square-off time reached while waiting")
+                    self._cancel()
+                elif c.low <= limit and can_enter:
+                    self._open(c, min(c.open, limit), "pullback")
+                    self._manage(c, check_upside=False)
+                else:
+                    if c.low <= limit:
+                        self._blocked(c)    # keeps waiting while the window lasts
+                    if i - self.signal[0] >= p.wait_candles:
+                        self.log(c, "no_pullback",
+                                 f"low {c.low} never filled at {limit:.2f} within {p.wait_candles} candle(s)")
+                        self._cancel()
 
-            elif state == IN_TRADE:
-                manage(c)
+            elif self.state == IN_TRADE:
+                self._manage(c)
 
-    if state == IN_TRADE and trade is not None:     # data ended before square-off
-        close_trade(candles[-1], candles[-1].close, "eod")
-    return trades, events
+    def finish(self):
+        """Close a trade still open when the data ends (before square-off)."""
+        if self.state == IN_TRADE and self.trade is not None:
+            last = self.candles[-1]
+            self._close(last, last.close, "eod")
+
+
+def run_leg(candles: list, bep: float, p: StrategyParams,
+            strike: int = 0, option_type: str = "", date: str = ""):
+    """Run one leg on its own. Returns (trades, events)."""
+    sim = LegSim(candles, bep, p, strike, option_type, date)
+    for i in range(len(candles)):
+        sim.step(i)
+    sim.finish()
+    return sim.trades, sim.events

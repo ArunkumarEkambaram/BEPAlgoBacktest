@@ -1,22 +1,65 @@
 """engine.py — run the BEP Support strategy over every leg of one or more days."""
 from .config import StrategyParams
+from .data_sources import atm_strike
 from .models import DayData
-from .strategy import run_leg
+from .strategy import IDLE, IN_TRADE, PENDING, WAITING, LegSim
+
+_PRIORITY = {PENDING: 0, WAITING: 1, IDLE: 2}   # next-open fills before intrabar pullbacks
 
 
 def run_day(day: DayData, params: StrategyParams):
-    """Each strike's CE and PE are traded independently against the strike's BEP."""
-    trades, events = [], []
+    """Each strike's CE and PE are traded against the strike's BEP."""
+    sims = []
     for (strike, opt), candles in sorted(day.candles.items()):
         bep = day.beps.get(strike)
-        if bep is None or len(candles) < 2:
-            continue
-        t, e = run_leg(candles, bep, params, strike, opt, day.date)
-        trades += t
-        events += e
-    trades.sort(key=lambda t: (t.entry_time, t.strike, t.option_type))
-    events.sort(key=lambda e: (e.time, e.strike, e.option_type))
+        if bep is not None and len(candles) >= 2:
+            sims.append(LegSim(candles, bep, params, strike, opt, day.date))
+
+    if params.one_position_at_a_time:
+        _run_shared(sims, day)
+    else:
+        for s in sims:
+            for i in range(len(s.candles)):
+                s.step(i)
+    for s in sims:
+        s.finish()
+
+    trades = sorted((t for s in sims for t in s.trades),
+                    key=lambda t: (t.entry_time, t.strike, t.option_type))
+    events = sorted((e for s in sims for e in s.events),
+                    key=lambda e: (e.time, e.strike, e.option_type))
     return trades, events
+
+
+def _run_shared(sims, day):
+    """
+    Step every leg candle by candle with a single position slot.
+    The slot is busy for a whole candle if any trade is open at its start
+    (a trade that exits on a candle frees the slot from the next candle).
+    When several legs could enter on the same candle: next-open entries
+    beat pullback fills, then the strike nearest ATM, then CE before PE.
+    """
+    atm = atm_strike(day.underlying_open) if day.underlying_open else None
+    index = [{c.ts: i for i, c in enumerate(s.candles)} for s in sims]
+    timeline = sorted({ts for ix in index for ts in ix})
+
+    def rank(k):
+        s = sims[k]
+        return (_PRIORITY.get(s.state, 3),
+                abs(s.strike - atm) if atm is not None else 0,
+                s.strike, s.option_type)
+
+    for ts in timeline:
+        busy = any(s.state == IN_TRADE for s in sims)
+        here = [k for k in range(len(sims)) if ts in index[k]]
+        for k in [k for k in here if sims[k].state == IN_TRADE]:
+            sims[k].step(index[k][ts])
+        for k in sorted((k for k in here if sims[k].state != IN_TRADE), key=rank):
+            s = sims[k]
+            before = len(s.trades)
+            s.step(index[k][ts], can_enter=not busy)
+            if s.state == IN_TRADE or len(s.trades) > before:
+                busy = True
 
 
 def run_days(source, dates, params: StrategyParams, strike_range=None, log=print):
