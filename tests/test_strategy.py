@@ -189,3 +189,18 @@ def test_no_entry_on_or_after_square_off_candle():
     trades, events = run(bars((148, 153, 146, 152), (152, 156, 151, 155), (155, 158, 154, 157),
                               start="15:10"), params)
     assert trades == [] and "no_pullback" in kinds(events)
+
+
+def test_first_signal_time_skips_opening_candle():
+    candles = bars((148, 153, 146, 152),    # 09:15 cross — skipped
+                   (152, 156, 151, 155),    # 09:20 no cross
+                   (155, 158, 149, 153),    # 09:25 cross -> signal
+                   (153, 157, 152, 156),    # 09:30 entry at open 153
+                   (156, 158, 155, 157))
+    skip = StrategyParams(first_signal_time=datetime.strptime("09:20", "%H:%M").time())
+    trades, events = run(candles, skip)
+    assert [e.time for e in events if e.kind == "signal"] == ["09:25"]
+    assert (trades[0].entry_time, trades[0].entry_price) == ("09:30", 153.0)
+
+    trades, _ = run(candles)                 # default 09:15: opening candle counts
+    assert trades[0].signal_time == "09:15"

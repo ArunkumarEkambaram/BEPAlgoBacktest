@@ -32,7 +32,7 @@ Choices the original spec left open (every one can be changed, see `bep_support/
 - **Trail stop**: hit intrabar (LOW ≤ cost, exit at cost). Use `--trail-on-close true` to need a 5-min close at or below cost instead.
 - **Candle colour**: not required. Use `--require-green true` to also need CLOSE > OPEN on the signal candle.
 - **Re-entries**: up to 2 trades per strike and side per day (`--max-trades-per-leg`).
-- **Session**: no new signals after 15:00. Square-off is on the 15:15 candle.
+- **Session**: signals are taken from the 09:15 candle onwards (`--first-signal-time`; set 09:20 to skip the opening candle on a big gap up/down). No new signals after 15:00. Square-off is on the 15:15 candle.
 - **Same-candle ties**: 5-min candles don't show what happened first inside the candle, so the backtest takes the worse case. Stops are checked before the target. A trail armed on a candle protects only from the next candle on. On a pullback-fill candle the target and trail are not checked.
 - **P&L**: shown in points and in rupees (points × `--lot-size`, default 65). Brokerage and slippage are not included.
 

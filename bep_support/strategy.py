@@ -114,7 +114,7 @@ def run_leg(candles: list, bep: float, p: StrategyParams,
 
             if state == IDLE:
                 if (len(trades) < p.max_trades_per_leg
-                        and c.ts.time() <= p.last_signal_time
+                        and p.first_signal_time <= c.ts.time() <= p.last_signal_time
                         and i + 1 < len(candles)
                         and is_signal(c, bep, p)):
                     gap = c.close - bep
