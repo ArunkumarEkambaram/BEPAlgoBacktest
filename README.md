@@ -18,7 +18,7 @@ Example: **25500CE, BEP = 150**, 5-minute candles.
 | Gap filter | Signal candle closes **more than 15** above BEP → ignore | close > 165 → ignored *(b)* |
 | Entry: near | Next candle OPEN ≤ BEP + 10 → buy at that open | close 152, next open 152.5 → buy 152.5 *(a)* |
 | Entry: far | Next candle OPEN > BEP + 10 → wait for price to come back to BEP + 5 and buy there | close 161 → buy at 155 *(c)* |
-| No pullback | Price doesn't come back to BEP + 5 on the next candle → no order | *(d)* |
+| No pullback | Price doesn't come back to BEP + 5 within 3 candles of the crossing candle → no order | *(d)* |
 | Stop loss | A 5-min candle **closes** below BEP − 5 → exit at that close | close < 145 |
 | Max SL | Loss capped at 15 points from entry (intrabar) | entry 152.5 → hard stop 137.5 |
 | Target | Entry + 30 | 152.5 → 182.5 |
@@ -27,7 +27,7 @@ Example: **25500CE, BEP = 150**, 5-minute candles.
 
 Choices the original spec left open (every one can be changed, see `bep_support/config.py`):
 
-- **Waiting window**: the pullback order lives for 1 candle after the signal (`--wait-candles`).
+- **Waiting window**: the pullback order lives for 3 candles after the candle that crossed BEP (`--wait-candles`).
 - **Next open below BEP − 5**: the setup counts as broken and no order is placed.
 - **Trail stop**: hit intrabar (LOW ≤ cost, exit at cost). Use `--trail-on-close true` to need a 5-min close at or below cost instead.
 - **Candle colour**: not required. Use `--require-green true` to also need CLOSE > OPEN on the signal candle.
@@ -47,6 +47,7 @@ bep_support/
   report.py        summary stats, signal funnel, CSV export
   models.py        Candle / Trade / Event / DayData
 run_backtest.py    command-line runner
+webapp.py          browser UI server (Flask); page files in web/
 tests/             scenario tests for examples (a)-(d), SL, max SL, trail, target, EOD
 tools/make_sample_data.py   writes SYNTHETIC demo data into sample_data/
 ```
@@ -57,9 +58,27 @@ tools/make_sample_data.py   writes SYNTHETIC demo data into sample_data/
 pip install -r requirements.txt
 ```
 
-## Run
+## View in the browser
 
-Offline, on the bundled **synthetic** sample (made-up prices, only for trying the tool):
+```bash
+python webapp.py
+```
+
+Open **http://127.0.0.1:8050** in a browser. To open it from another computer on your network, run `python webapp.py --host 0.0.0.0` and use this machine's IP address.
+
+The page has:
+
+- **Run form**: pick CSV folder or Upstox (paste the token; it is used for that run only and never saved), the date range, ATM ± strikes, and every strategy parameter under *Strategy parameters*.
+- **Summary tiles**: total points and ₹ P&L, trades, win rate, average win/loss, profit factor, max drawdown.
+- **Cumulative points chart**: hover to see each trade.
+- **Day by day** table.
+- **Trades** table: filter by date, CE/PE and exit reason; click a header to sort. Click a trade to open its **candle chart**, with BEP, BEP+5, the SL close level, entry, target, max SL and trail level drawn on it, and that leg's signal log beneath.
+- **Signal log**: every signal, including ignored, no-pullback and opened-below-SL ones.
+- **trades.csv / events.csv** download buttons.
+
+## Run from the command line
+
+Offline, on the bundled **synthetic** sample (made-up prices, only for trying the tool; 25500CE shows example (c) on 2026-12-01 and (d) on 2026-12-02):
 
 ```bash
 python run_backtest.py --csv sample_data

@@ -61,22 +61,35 @@ def test_c_close_161_waits_for_pullback_to_155():
     assert (t.entry_type, t.entry_time, t.entry_price) == ("pullback", "09:20", 155.0)
 
 
-def test_d_no_pullback_on_next_candle_means_no_order():
+def test_d_no_pullback_within_3_candles_means_no_order():
     trades, events = run(bars(
-        (148, 162, 146, 161),    # signal, close 161
-        (161, 170, 158, 168),    # never reaches 155
-        (168, 169, 154, 156),    # too late (wait_candles = 1)
+        (148, 162, 146, 161),    # 09:15 signal, close 161
+        (161, 170, 158, 168),    # 09:20 never reaches 155
+        (168, 169, 157, 160),    # 09:25 not yet
+        (160, 163, 156, 162),    # 09:30 3rd candle, still not 155 -> order cancelled
+        (162, 163, 154, 156),    # 09:35 too late
         (156, 158, 155, 157),
     ))
     assert trades == []
     assert "no_pullback" in kinds(events)
 
 
-def test_wait_candles_can_be_extended():
+def test_c_pullback_on_third_candle_fills():
+    trades, _ = run(bars(
+        (148, 162, 146, 161),    # 09:15 signal
+        (161, 170, 158, 168),    # 09:20
+        (168, 169, 157, 160),    # 09:25
+        (160, 161, 153, 157),    # 09:30 3rd candle reaches 155 -> buy 155
+        (157, 160, 156, 158),
+    ))
+    assert (trades[0].entry_type, trades[0].entry_time, trades[0].entry_price) == ("pullback", "09:30", 155.0)
+
+
+def test_wait_candles_can_be_shortened():
     candles = bars((148, 162, 146, 161), (161, 170, 158, 168), (168, 169, 154, 156),
                    (156, 158, 155, 157))
-    trades, _ = run(candles, StrategyParams(wait_candles=2))
-    assert trades[0].entry_time == "09:25" and trades[0].entry_price == 155.0
+    trades, _ = run(candles, StrategyParams(wait_candles=1))
+    assert trades == []
 
 
 def test_close_below_bep_is_not_a_signal():

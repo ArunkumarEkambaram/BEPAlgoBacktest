@@ -12,7 +12,8 @@ Entry       Decided on the NEXT candle:
               OPEN - BEP <= 10 (open <= 160)            -> buy at that OPEN.       (case a)
               OPEN - BEP >  10                          -> wait for LTP to come to
                                                            BEP + 5 (155) and buy there. (case c)
-              not back to 155 within `wait_candles`     -> no order.              (case d)
+              not back to 155 within 3 candles of the
+              signal candle (`wait_candles`)            -> no order.              (case d)
               OPEN already below BEP - 5 (145)          -> no order (setup broken).
 Stop loss   5-min CLOSE below BEP - 5 (145)             -> exit at that close.
 Max SL      LOW <= entry - 15                           -> exit at entry - 15 (intrabar).
@@ -139,7 +140,10 @@ def run_leg(candles: list, bep: float, p: StrategyParams,
 
             elif state == WAITING:
                 limit = bep + p.pullback_threshold
-                if c.low <= limit:
+                if c.ts.time() >= p.square_off_time:
+                    log(c, "no_pullback", "square-off time reached while waiting")
+                    state, signal = IDLE, None
+                elif c.low <= limit:
                     open_trade(c, min(c.open, limit), "pullback")
                     manage(c, check_upside=False)
                 elif i - signal[0] >= p.wait_candles:

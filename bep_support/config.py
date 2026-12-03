@@ -26,9 +26,10 @@ class StrategyParams:
     # Otherwise wait for LTP to come back to BEP + pullback_threshold and buy
     # there (limit order).  BEP 150 -> buy at 155.
     pullback_threshold: float = 5.0
-    # How many candles after the signal candle the pullback order stays live.
-    # 1 = only the next candle (case d: next candle does not come near -> no order).
-    wait_candles: int = 1
+    # How many candles after the signal (BEP-cross) candle the pullback order
+    # stays live. 3 = signal at 09:15 -> may fill on 09:20, 09:25 or 09:30;
+    # still not back near BEP by then -> no order (case d).
+    wait_candles: int = 3
 
     # ---- Exit ----
     target_points: float = 30.0

@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BEP Support Backtest</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="viz-root">
+<header class="top">
+  <h1>BEP Support Backtest</h1>
+  <span class="sub">NIFTY options · single leg (CE / PE) · 5-min candles</span>
+</header>
+
+<main>
+  <!-- ======================= run form ======================= -->
+  <section class="card" id="form-card">
+    <form id="run-form">
+      <div class="row">
+        <fieldset class="src">
+          <legend>Data source</legend>
+          <label><input type="radio" name="source" value="csv" checked> CSV folder</label>
+          <label><input type="radio" name="source" value="upstox"> Upstox</label>
+        </fieldset>
+        <label class="grow" data-src="csv">CSV folder
+          <input type="text" name="csv_dir" id="csv_dir">
+        </label>
+        <label class="grow hidden" data-src="upstox">Upstox access token
+          <input type="password" name="token" id="token" autocomplete="off" placeholder="paste token (not saved)">
+        </label>
+        <label>From <input type="date" name="from" id="from"></label>
+        <label>To <input type="date" name="to" id="to"></label>
+        <label>Strikes ATM ±<input type="number" name="strike_range" id="strike_range" min="0" max="30" class="narrow"></label>
+        <button type="submit" id="run-btn">Run backtest</button>
+      </div>
+      <p class="hint" id="src-hint"></p>
+      <details>
+        <summary>Strategy parameters</summary>
+        <div class="params" id="params"></div>
+      </details>
+    </form>
+    <div id="status" role="status" aria-live="polite"></div>
+  </section>
+
+  <div id="results" class="hidden">
+    <!-- ======================= stat tiles ======================= -->
+    <section class="tiles" id="tiles"></section>
+
+    <!-- ======================= equity ======================= -->
+    <section class="card">
+      <div class="card-head">
+        <h2>Cumulative points, trade by trade</h2>
+        <div class="downloads">
+          <a id="dl-trades" class="btn-ghost" href="#">trades.csv</a>
+          <a id="dl-events" class="btn-ghost" href="#">events.csv</a>
+        </div>
+      </div>
+      <div class="chart" id="equity"></div>
+      <div class="chips" id="chips"></div>
+    </section>
+
+    <!-- ======================= per day ======================= -->
+    <section class="card">
+      <h2>Day by day</h2>
+      <div class="table-wrap"><table id="days"></table></div>
+    </section>
+
+    <!-- ======================= trades ======================= -->
+    <section class="card">
+      <div class="card-head">
+        <h2>Trades <span class="muted">· click a row to see its chart</span></h2>
+        <div class="filters">
+          <select id="f-date"><option value="">All dates</option></select>
+          <select id="f-side"><option value="">CE + PE</option><option>CE</option><option>PE</option></select>
+          <select id="f-reason"><option value="">All exits</option></select>
+        </div>
+      </div>
+      <div class="table-wrap tall"><table id="trades"></table></div>
+    </section>
+
+    <!-- ======================= leg chart ======================= -->
+    <section class="card hidden" id="leg-card">
+      <div class="card-head">
+        <h2 id="leg-title"></h2>
+        <button class="btn-ghost" id="leg-close" type="button">Close</button>
+      </div>
+      <div class="legend" id="leg-legend"></div>
+      <div class="chart tall" id="leg-chart"></div>
+      <div class="table-wrap"><table id="leg-events"></table></div>
+    </section>
+
+    <!-- ======================= events ======================= -->
+    <section class="card">
+      <div class="card-head">
+        <h2>Signal log</h2>
+        <div class="filters"><select id="f-kind"><option value="">All events</option></select></div>
+      </div>
+      <div class="table-wrap tall"><table id="events"></table></div>
+    </section>
+
+    <section class="card hidden" id="err-card">
+      <h2>Warnings</h2>
+      <ul id="errors"></ul>
+    </section>
+  </div>
+
+  <!-- ======================= rules ======================= -->
+  <section class="card rules">
+    <h2>Rules (example 25500CE, BEP 150)</h2>
+    <ul>
+      <li><b>Signal:</b> a 5-min candle trades at or below BEP and closes above it.</li>
+      <li><b>Ignore:</b> signal candle closes more than <span data-p="max_signal_gap"></span> above BEP (close &gt; 165).</li>
+      <li><b>Entry:</b> next candle opens within <span data-p="entry_gap"></span> of BEP → buy at that open (152 → buy 152.5).</li>
+      <li><b>Wait:</b> otherwise buy when price comes back to BEP + <span data-p="pullback_threshold"></span> (155), within <span data-p="wait_candles"></span> candle(s) after the crossing candle; if it doesn't, no order.</li>
+      <li><b>Stop loss:</b> a 5-min candle closes below BEP − <span data-p="sl_buffer"></span> (145). Max loss <span data-p="max_sl_points"></span> points from entry.</li>
+      <li><b>Target:</b> entry + <span data-p="target_points"></span>. <b>Trail:</b> at entry + <span data-p="trail_trigger_points"></span> the stop moves to cost (152.5 → 172.5 → SL 152.5).</li>
+      <li><b>Session:</b> no new signals after <span data-p="last_signal_time"></span>; open trades close at the <span data-p="square_off_time"></span> candle.</li>
+    </ul>
+  </section>
+</main>
+<div id="tip" class="tip hidden" role="tooltip"></div>
+</div>
+<script src="/static/app.js"></script>
+</body>
+</html>

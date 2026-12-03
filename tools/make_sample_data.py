@@ -11,6 +11,19 @@ from datetime import datetime, timedelta
 
 ROOT = os.path.join(os.path.dirname(__file__), "..", "sample_data")
 
+# Hand-written opening candles so the rule examples show up in the UI
+# (25500 BEP is forced to 150 on these days):
+SCRIPTED = {
+    # case (c): crosses 150, closes 161 -> next open 161 > 160 -> waits,
+    #           09:25 dips to 154 -> bought at 155
+    ("2026-12-01", 25500, "CE"): [(147, 162, 146, 161), (161, 166, 158, 164),
+                                  (164, 165, 154, 158), (158, 163, 156, 162)],
+    # case (d): crosses 150, closes 161 -> waits 3 candles, never back to 155
+    ("2026-12-02", 25500, "CE"): [(147, 162, 146, 161), (161, 168, 158, 166),
+                                  (166, 170, 160, 168), (168, 171, 157, 159),
+                                  (159, 160, 156, 157)],
+}
+
 
 def make_day(date: str, seed: int):
     rnd = random.Random(seed)
@@ -26,15 +39,21 @@ def make_day(date: str, seed: int):
     for strike in strikes:
         ce_pdc = max(5.0, 150 - (strike - 25500) * 0.55 + rnd.uniform(-5, 5))
         pe_pdc = max(5.0, 150 + (strike - 25500) * 0.55 + rnd.uniform(-5, 5))
+        if strike == 25500:
+            ce_pdc, pe_pdc = 140.0, 160.0
         bep = (ce_pdc + pe_pdc) / 2
         beps.append((strike, round(ce_pdc, 2), round(pe_pdc, 2)))
         for opt, pdc in (("CE", ce_pdc), ("PE", pe_pdc)):
             price = bep + rnd.uniform(-12, 4)
+            script = SCRIPTED.get((date, strike, opt), [])
             for i in range(75):
-                o = price
-                c = max(1.0, o + rnd.gauss(0.15, 4.0))
-                h = max(o, c) + abs(rnd.gauss(0, 2.5))
-                l = max(0.5, min(o, c) - abs(rnd.gauss(0, 2.5)))
+                if i < len(script):
+                    o, h, l, c = map(float, script[i])
+                else:
+                    o = price
+                    c = max(1.0, o + rnd.gauss(0.15, 4.0))
+                    h = max(o, c) + abs(rnd.gauss(0, 2.5))
+                    l = max(0.5, min(o, c) - abs(rnd.gauss(0, 2.5)))
                 rows.append(((t0 + timedelta(minutes=5 * i)).strftime("%Y-%m-%d %H:%M"),
                              strike, opt, round(o, 2), round(h, 2), round(l, 2), round(c, 2)))
                 price = c + rnd.gauss(0, 0.8)
