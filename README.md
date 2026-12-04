@@ -123,7 +123,7 @@ python run_backtest.py --csv sample_data --wait-candles 2 --trail-on-close true
 The run prints a summary to the terminal and writes these files to `--out` (default `results/`):
 
 - `trades.csv`: one row per trade, with signal, entry type, entry, SL levels, target, exit, reason, points and P&L.
-- `events.csv`: the signal log, including signals that were ignored (`ignored_gap`), never filled (`no_pullback`) or broken (`opened_below_sl`).
+- `events.csv`: starts with a **Rules used for this run** block (dates, data source, strikes, and every entry, exit, session, risk and charge setting with its value), then a blank row, then the signal log. The log includes signals that were ignored (`ignored_gap`), never filled (`no_pullback`), broken (`opened_below_sl`) or `blocked`, and `day_limit` stops. To load only the log in pandas or Excel, start reading at the row after the blank line.
 
 ## CSV format
 

@@ -30,3 +30,29 @@ def test_bad_folder_is_reported():
     c = webapp.app.test_client()
     res = c.post("/api/run", json={"source": "csv", "csv_dir": "/nope"})
     assert res.status_code == 400 and "not found" in res.get_json()["error"]
+
+
+def test_events_csv_starts_with_the_rules_used():
+    import csv
+    import io
+
+    from bep_support.config import StrategyParams
+
+    c = webapp.app.test_client()
+    r = c.post("/api/run", json={"source": "csv", "csv_dir": SAMPLE, "strike_range": 4,
+                                 "params": {"first_signal_time": "09:20", "max_loss_per_day": "1500",
+                                            "one_position_at_a_time": True}}).get_json()
+    text = c.get(f"/api/download/{r['run_id']}/events.csv").get_data(as_text=True)
+    rows = list(csv.reader(io.StringIO(text)))
+    assert rows[0] == ["Rules used for this run"]
+    blank = rows.index([])
+    rules = {row[2]: row[3] for row in rows[2:blank]}
+    # every strategy setting is listed, plus the run itself
+    assert set(StrategyParams().as_dict()) | {"dates", "source", "strike_range"} <= set(rules)
+    assert rules["first_signal_time"] == "09:20"
+    assert rules["max_loss_per_day"] == "1500.0"
+    assert rules["one_position_at_a_time"] == "Yes"
+    assert rules["strike_range"] == "4"
+    # then the event table, unchanged
+    assert rows[blank + 1] == ["date", "strike", "option_type", "time", "kind", "detail"]
+    assert len(rows) - blank - 2 == len(r["events"])

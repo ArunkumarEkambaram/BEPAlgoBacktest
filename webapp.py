@@ -23,8 +23,8 @@ from bep_support import config
 from bep_support.config import StrategyParams
 from bep_support.data_sources import CsvSource, UpstoxSource
 from bep_support.engine import run_day
-from bep_support.models import Event, Trade
-from bep_support.report import signal_funnel, summarize
+from bep_support.models import Trade
+from bep_support.report import run_info_rows, signal_funnel, summarize, write_events_csv
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 app = Flask(__name__, static_folder=os.path.join(HERE, "web"), static_url_path="/static")
@@ -134,7 +134,10 @@ def run():
 
     run_id = uuid.uuid4().hex[:10]
     with _runs_lock:
-        _runs[run_id] = {"trades": trades, "events": events, "days": days}
+        _runs[run_id] = {"trades": trades, "events": events, "days": days, "params": params,
+                         "run_info": run_info_rows(
+                             dates, "Upstox" if body.get("source") == "upstox" else f"CSV {folder}",
+                             strike_range)}
         while len(_runs) > MAX_RUNS:
             _runs.popitem(last=False)
 
@@ -184,12 +187,14 @@ def download(run_id, name):
     run_ = _runs.get(run_id) or abort(404)
     if name not in ("trades.csv", "events.csv"):
         abort(404)
-    rows, cls = (run_["trades"], Trade) if name == "trades.csv" else (run_["events"], Event)
     buf = io.StringIO()
-    w = csv.DictWriter(buf, fieldnames=[f.name for f in fields(cls)])
-    w.writeheader()
-    for r in rows:
-        w.writerow(asdict(r))
+    if name == "events.csv":
+        write_events_csv(buf, run_["events"], run_["params"], run_["run_info"])
+    else:
+        w = csv.DictWriter(buf, fieldnames=[f.name for f in fields(Trade)])
+        w.writeheader()
+        for r in run_["trades"]:
+            w.writerow(asdict(r))
     return send_file(io.BytesIO(buf.getvalue().encode()), mimetype="text/csv",
                      as_attachment=True, download_name=f"bep_support_{name}")
 
