@@ -34,8 +34,9 @@ def _run(sims, day, p: StrategyParams):
       is open at its start (a trade that exits on a candle frees the slot from
       the next candle).
     * Daily max profit / max loss: checked on realised NET P&L after every
-      exit. Once hit, no new entry from that candle on; trades already open
-      run to their own exit.
+      exit. Once hit, no new entry from that candle on. Trades already open
+      run to their own exit, or, with square_off_on_day_limit, are closed at
+      that candle's close.
 
     When several legs could enter on the same candle: next-open entries beat
     pullback fills, then the strike nearest ATM, then CE before PE.
@@ -84,6 +85,16 @@ def _run(sims, day, p: StrategyParams):
                 busy = True
             if len(s.trades) > before:          # entered and exited on this candle
                 check_limits(ts)
+        if stopped and p.square_off_on_day_limit:
+            # close every trade still open at this candle's close
+            for k, s in enumerate(sims):
+                if s.state != IN_TRADE:
+                    continue
+                i = index[k].get(ts)
+                if i is None:                   # no candle at ts: use the last one before
+                    i = max((j for t, j in index[k].items() if t < ts), default=None)
+                if i is not None:
+                    s.force_close(i, "day_limit")
     return day_events
 
 

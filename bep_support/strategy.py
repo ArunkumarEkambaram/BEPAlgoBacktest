@@ -179,6 +179,12 @@ class LegSim:
             elif self.state == IN_TRADE:
                 self._manage(c)
 
+    def force_close(self, i: int, reason: str):
+        """Close an open trade at the close of candle i (e.g. daily-limit square-off)."""
+        if self.state == IN_TRADE and self.trade is not None:
+            c = self.candles[i]
+            self._close(c, c.close, reason)
+
     def finish(self):
         """Close a trade still open when the data ends (before square-off)."""
         if self.state == IN_TRADE and self.trade is not None:

@@ -63,6 +63,9 @@ class StrategyParams:
     # -max_loss_per_day, no new trade is taken that day.
     max_profit_per_day: float = 0.0
     max_loss_per_day: float = 0.0
+    # True: when either daily limit is hit, also close every open trade at
+    # the close of that candle. False: open trades run to their own exit.
+    square_off_on_day_limit: bool = False
 
     # ---- Trade charges (Indian index options; check your broker's rates) ----
     brokerage_per_order: float = 20.0     # Rs per executed order (2 per trade)

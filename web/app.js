@@ -25,6 +25,7 @@ const PARAM_LABELS = {
   lots: "Lots per trade",
   max_profit_per_day: "Max profit per day, ₹ net (0 = off)",
   max_loss_per_day: "Max loss per day, ₹ net (0 = off)",
+  square_off_on_day_limit: "Square off open trades when a daily limit is hit",
   brokerage_per_order: "Brokerage per order (₹)",
   stt_sell_pct: "STT on sell (%)",
   exchange_txn_pct: "Exchange txn charge (%)",
@@ -36,11 +37,11 @@ const PARAM_GROUPS = [
   ["Entry & exit rules", ["max_signal_gap", "require_green", "entry_gap", "pullback_threshold", "wait_candles",
     "target_points", "sl_buffer", "max_sl_points", "trail_trigger_points", "trail_on_close"]],
   ["Session & daily risk", ["first_signal_time", "last_signal_time", "square_off_time", "max_trades_per_leg",
-    "one_position_at_a_time", "max_profit_per_day", "max_loss_per_day", "lot_size", "lots"]],
+    "one_position_at_a_time", "max_profit_per_day", "max_loss_per_day", "square_off_on_day_limit", "lot_size", "lots"]],
   ["Trade charges", ["brokerage_per_order", "stt_sell_pct", "exchange_txn_pct", "sebi_fee_per_crore",
     "stamp_duty_buy_pct", "gst_pct"]],
 ];
-const REASONS = { target: "Target", sl_close: "SL (close < BEP−5)", max_sl: "Max SL", trail_sl: "Trail SL (cost)", eod: "EOD" };
+const REASONS = { target: "Target", sl_close: "SL (close < BEP−5)", max_sl: "Max SL", trail_sl: "Trail SL (cost)", eod: "EOD", day_limit: "Day limit square-off" };
 
 /* ---------------- dom helpers ---------------- */
 function el(tag, attrs = {}, text) {
