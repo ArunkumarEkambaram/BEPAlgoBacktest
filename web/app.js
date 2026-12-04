@@ -109,8 +109,19 @@ async function init() {
   }
   fillRuleText(d.params);
   updateSourceHint(d);
+  $("#reset-btn").addEventListener("click", () => resetForm(d));
   document.querySelectorAll("input[name=source]").forEach((r) =>
     r.addEventListener("change", () => updateSourceHint(d)));
+}
+
+function resetForm(d) {
+  document.querySelectorAll("#params [data-param]").forEach((i) => {
+    const v = d.params[i.name];
+    if (i.type === "checkbox") i.checked = v; else i.value = v;
+  });
+  $("#token").value = "";
+  fillRuleText(d.params);
+  $("#status").textContent = "Parameters reset to defaults; Upstox token cleared.";
 }
 
 function addParam(box, k, v) {
