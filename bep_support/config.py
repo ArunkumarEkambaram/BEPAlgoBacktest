@@ -45,6 +45,7 @@ class StrategyParams:
 
     # ---- Session / risk ----
     max_trades_per_leg: int = 2           # per strike+side per day
+    max_trades_per_day: int = 10          # all strikes together; 0 = no limit
     # True: while one trade is running, no other strike/side may enter.
     # Signals that come up meanwhile are logged as "blocked". A pullback
     # order can still fill later in its waiting window once the slot is free.
