@@ -36,14 +36,20 @@ class Trade:
     exit_reason: Optional[str] = None   # target | sl_close | max_sl | trail_sl | eod
     trailed: bool = False
     points: Optional[float] = None
-    pnl: Optional[float] = None
+    qty: int = 0
+    gross_pnl: Optional[float] = None   # points x qty
+    charges: Optional[float] = None     # brokerage, STT, exchange, SEBI, stamp, GST
+    net_pnl: Optional[float] = None     # gross_pnl - charges
 
-    def close(self, when: str, price: float, reason: str, lot_size: int):
+    def close(self, when: str, price: float, reason: str, qty: int, charges: float):
         self.exit_time = when
         self.exit_price = round(price, 2)
         self.exit_reason = reason
         self.points = round(self.exit_price - self.entry_price, 2)
-        self.pnl = round(self.points * lot_size, 2)
+        self.qty = qty
+        self.gross_pnl = round(self.points * qty, 2)
+        self.charges = round(charges, 2)
+        self.net_pnl = round(self.gross_pnl - self.charges, 2)
 
 
 @dataclass

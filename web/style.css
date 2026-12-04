@@ -123,3 +123,5 @@ td { font-variant-numeric: tabular-nums; }
 .card.warn { border-color: var(--critical); }
 .card.warn h2 { color: var(--critical); }
 #results:not(.hidden) { display: flex; flex-direction: column; gap: 16px; }
+.params h3.pgroup { grid-column: 1 / -1; margin: 8px 0 0; font-size: 13px; color: var(--text-primary); border-top: 1px solid var(--grid); padding-top: 10px; }
+.params h3.pgroup:first-child { border-top: 0; padding-top: 0; }

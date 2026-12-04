@@ -124,9 +124,12 @@ def run():
         per_day.append({
             "date": date, "expiry": day.expiry, "underlying_open": day.underlying_open,
             "strikes": len(day.beps), "trades": len(t),
-            "wins": sum(1 for x in t if x.points > 0),
+            "wins": sum(1 for x in t if x.net_pnl > 0),
             "points": round(sum(x.points for x in t), 2),
-            "pnl": round(sum(x.pnl for x in t), 2),
+            "gross_pnl": round(sum(x.gross_pnl for x in t), 2),
+            "charges": round(sum(x.charges for x in t), 2),
+            "net_pnl": round(sum(x.net_pnl for x in t), 2),
+            "stopped": next((e.detail for e in ev if e.kind == "day_limit"), ""),
         })
 
     run_id = uuid.uuid4().hex[:10]
@@ -135,18 +138,20 @@ def run():
         while len(_runs) > MAX_RUNS:
             _runs.popitem(last=False)
 
+    # cumulative realised net P&L, in exit order
     equity, cum = [], 0.0
-    for i, t in enumerate(trades, 1):
-        cum += t.points
+    by_exit = sorted(trades, key=lambda t: (t.date, t.exit_time, t.entry_time))
+    for i, t in enumerate(by_exit, 1):
+        cum += t.net_pnl
         equity.append({"n": i, "date": t.date, "time": t.exit_time,
                        "label": f"{t.strike}{t.option_type}", "points": t.points,
-                       "cum": round(cum, 2)})
+                       "net": t.net_pnl, "cum": round(cum, 2)})
 
     return jsonify({
         "run_id": run_id,
         "params": params.as_dict(),
         "dates": dates,
-        "summary": summarize(trades),
+        "summary": summarize(trades, events),
         "funnel": signal_funnel(events),
         "per_day": per_day,
         "equity": equity,

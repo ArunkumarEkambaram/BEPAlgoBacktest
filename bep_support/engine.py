@@ -1,7 +1,7 @@
 """engine.py — run the BEP Support strategy over every leg of one or more days."""
 from .config import StrategyParams
 from .data_sources import atm_strike
-from .models import DayData
+from .models import DayData, Event
 from .strategy import IDLE, IN_TRADE, PENDING, WAITING, LegSim
 
 _PRIORITY = {PENDING: 0, WAITING: 1, IDLE: 2}   # next-open fills before intrabar pullbacks
@@ -15,33 +15,36 @@ def run_day(day: DayData, params: StrategyParams):
         if bep is not None and len(candles) >= 2:
             sims.append(LegSim(candles, bep, params, strike, opt, day.date))
 
-    if params.one_position_at_a_time:
-        _run_shared(sims, day)
-    else:
-        for s in sims:
-            for i in range(len(s.candles)):
-                s.step(i)
+    day_events = _run(sims, day, params)
     for s in sims:
         s.finish()
 
     trades = sorted((t for s in sims for t in s.trades),
                     key=lambda t: (t.entry_time, t.strike, t.option_type))
-    events = sorted((e for s in sims for e in s.events),
+    events = sorted([e for s in sims for e in s.events] + day_events,
                     key=lambda e: (e.time, e.strike, e.option_type))
     return trades, events
 
 
-def _run_shared(sims, day):
+def _run(sims, day, p: StrategyParams):
     """
-    Step every leg candle by candle with a single position slot.
-    The slot is busy for a whole candle if any trade is open at its start
-    (a trade that exits on a candle frees the slot from the next candle).
-    When several legs could enter on the same candle: next-open entries
-    beat pullback fills, then the strike nearest ATM, then CE before PE.
+    Step every leg candle by candle, so legs can block each other:
+
+    * One position at a time: the slot is busy for a whole candle if any trade
+      is open at its start (a trade that exits on a candle frees the slot from
+      the next candle).
+    * Daily max profit / max loss: checked on realised NET P&L after every
+      exit. Once hit, no new entry from that candle on; trades already open
+      run to their own exit.
+
+    When several legs could enter on the same candle: next-open entries beat
+    pullback fills, then the strike nearest ATM, then CE before PE.
     """
     atm = atm_strike(day.underlying_open) if day.underlying_open else None
     index = [{c.ts: i for i, c in enumerate(s.candles)} for s in sims]
     timeline = sorted({ts for ix in index for ts in ix})
+    day_events = []
+    stopped = None
 
     def rank(k):
         s = sims[k]
@@ -49,17 +52,39 @@ def _run_shared(sims, day):
                 abs(s.strike - atm) if atm is not None else 0,
                 s.strike, s.option_type)
 
+    def check_limits(ts):
+        nonlocal stopped
+        if stopped:
+            return
+        net = sum(t.net_pnl for s in sims for t in s.trades)
+        if p.max_profit_per_day > 0 and net >= p.max_profit_per_day:
+            stopped = f"max profit per day reached (net Rs {net:,.2f} >= {p.max_profit_per_day:,.0f})"
+        elif p.max_loss_per_day > 0 and net <= -p.max_loss_per_day:
+            stopped = f"max loss per day reached (net Rs {net:,.2f} <= -{p.max_loss_per_day:,.0f})"
+        if stopped:
+            day_events.append(Event(day.date, 0, "DAY", ts.strftime("%H:%M"), "day_limit", stopped))
+
     for ts in timeline:
         busy = any(s.state == IN_TRADE for s in sims)
         here = [k for k in range(len(sims)) if ts in index[k]]
         for k in [k for k in here if sims[k].state == IN_TRADE]:
             sims[k].step(index[k][ts])
+        check_limits(ts)
         for k in sorted((k for k in here if sims[k].state != IN_TRADE), key=rank):
             s = sims[k]
+            if stopped:
+                block = "day stopped: " + stopped
+            elif p.one_position_at_a_time and busy:
+                block = "another position is open (one position at a time)"
+            else:
+                block = None
             before = len(s.trades)
-            s.step(index[k][ts], can_enter=not busy)
+            s.step(index[k][ts], block)
             if s.state == IN_TRADE or len(s.trades) > before:
                 busy = True
+            if len(s.trades) > before:          # entered and exited on this candle
+                check_limits(ts)
+    return day_events
 
 
 def run_days(source, dates, params: StrategyParams, strike_range=None, log=print):
@@ -73,8 +98,11 @@ def run_days(source, dates, params: StrategyParams, strike_range=None, log=print
             continue
         trades, events = run_day(day, params)
         pts = sum(t.points for t in trades)
+        net = sum(t.net_pnl for t in trades)
+        stop = next((e.detail for e in events if e.kind == "day_limit"), "")
         log(f"{date}: expiry {day.expiry or '-'}, {len(day.beps)} strikes, "
-            f"{len(trades)} trade(s), {pts:+.2f} pts")
+            f"{len(trades)} trade(s), {pts:+.2f} pts, net Rs {net:+,.2f}"
+            + (f" — {stop}" if stop else ""))
         all_trades += trades
         all_events += events
     return all_trades, all_events, errors

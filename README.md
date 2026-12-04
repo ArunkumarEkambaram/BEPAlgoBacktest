@@ -35,7 +35,23 @@ Choices the original spec left open (every one can be changed, see `bep_support/
 - **One position at a time** (checkbox on the page, `--one-position-at-a-time true` on the CLI, off by default): while a trade is running, no other strike or side may enter. Signals that come up meanwhile are logged as `blocked`. A next-open entry that is blocked is dropped. A pullback order keeps waiting and can still fill later in its 3-candle window if the running trade has closed by then. The slot frees on the candle after the exit. If two legs could enter on the same candle, a next-open entry wins over a pullback fill, then the strike nearest ATM, then CE before PE.
 - **Session**: signals are taken from the 09:15 candle onwards (`--first-signal-time`; set 09:20 to skip the opening candle on a big gap up/down). No new signals after 15:00. Square-off is on the 15:15 candle.
 - **Same-candle ties**: 5-min candles don't show what happened first inside the candle, so the backtest takes the worse case. Stops are checked before the target. A trail armed on a candle protects only from the next candle on. On a pullback-fill candle the target and trail are not checked.
-- **P&L**: shown in points and in rupees (points × `--lot-size`, default 65). Brokerage and slippage are not included.
+- **Daily max profit / max loss** (₹, net of charges; 0 = off, the default): after every exit the day's realised net P&L is checked. Once it reaches +max profit or −max loss, no new trade is taken that day, from that candle on. Signals after that are logged as `blocked`. Trades already open at that moment run to their own exit, so the day can finish above or below the limit.
+- **P&L**: gross = points × quantity (`--lot-size` × `--lots`, default 65 × 1). Net = gross − trade charges. Win/loss, profit factor and drawdown use net P&L. Slippage is not modelled.
+
+### Trade charges
+
+Every trade is one buy and one sell. Defaults are typical NSE index-option rates; brokers differ, so each rate is a setting:
+
+| Charge | Default | Applied to |
+|---|---|---|
+| Brokerage | ₹20 per order | 2 orders per trade |
+| STT | 0.1% | sell premium × qty |
+| Exchange transaction | 0.03503% | buy + sell premium × qty |
+| SEBI fee | ₹10 per crore | buy + sell turnover |
+| Stamp duty | 0.003% | buy premium × qty |
+| GST | 18% | brokerage + exchange + SEBI fee |
+
+Example: buy 152.5, sell 182.5, 65 qty → gross ₹1,950, charges ₹68.39, net ₹1,881.61.
 
 ## Project layout
 
@@ -45,6 +61,7 @@ bep_support/
   strategy.py      the rules: pure state machine for one leg on one day
   engine.py        runs every leg of every day
   data_sources.py  CsvSource (offline) and UpstoxSource (API)
+  charges.py       brokerage, STT, exchange, SEBI, stamp duty, GST per trade
   report.py        summary stats, signal funnel, CSV export
   models.py        Candle / Trade / Event / DayData
 run_backtest.py    command-line runner
@@ -70,9 +87,9 @@ Open **http://127.0.0.1:8050** in a browser. To open it from another computer on
 The page has:
 
 - **Run form**: pick CSV folder or Upstox (paste the token; it is used for that run only and never saved), the date range, ATM ± strikes, and every strategy parameter under *Strategy parameters*.
-- **Summary tiles**: total points and ₹ P&L, trades, win rate, average win/loss, profit factor, max drawdown.
-- **Cumulative points chart**: hover to see each trade.
-- **Day by day** table.
+- **Summary tiles**: net P&L after charges (with gross and charges), total points, trades, win rate, average win/loss, profit factor, max drawdown, days stopped by max profit / max loss.
+- **Cumulative net P&L chart**: hover to see each trade.
+- **Day by day** table: points, gross, charges, net, and whether the day was stopped.
 - **Trades** table: filter by date, CE/PE and exit reason; click a header to sort. Click a trade to open its **candle chart**, with BEP, BEP+5, the SL close level, entry, target, max SL and trail level drawn on it, and that leg's signal log beneath.
 - **Signal log**: every signal, including ignored, no-pullback and opened-below-SL ones.
 - **trades.csv / events.csv** download buttons.

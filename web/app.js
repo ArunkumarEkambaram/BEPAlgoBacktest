@@ -21,8 +21,25 @@ const PARAM_LABELS = {
   first_signal_time: "First signal from (candle start)",
   last_signal_time: "No new signals after",
   square_off_time: "Square-off candle",
-  lot_size: "Lot size (₹ P&L)",
+  lot_size: "Lot size",
+  lots: "Lots per trade",
+  max_profit_per_day: "Max profit per day, ₹ net (0 = off)",
+  max_loss_per_day: "Max loss per day, ₹ net (0 = off)",
+  brokerage_per_order: "Brokerage per order (₹)",
+  stt_sell_pct: "STT on sell (%)",
+  exchange_txn_pct: "Exchange txn charge (%)",
+  sebi_fee_per_crore: "SEBI fee (₹ per crore)",
+  stamp_duty_buy_pct: "Stamp duty on buy (%)",
+  gst_pct: "GST (%)",
 };
+const PARAM_GROUPS = [
+  ["Entry & exit rules", ["max_signal_gap", "require_green", "entry_gap", "pullback_threshold", "wait_candles",
+    "target_points", "sl_buffer", "max_sl_points", "trail_trigger_points", "trail_on_close"]],
+  ["Session & daily risk", ["first_signal_time", "last_signal_time", "square_off_time", "max_trades_per_leg",
+    "one_position_at_a_time", "max_profit_per_day", "max_loss_per_day", "lot_size", "lots"]],
+  ["Trade charges", ["brokerage_per_order", "stt_sell_pct", "exchange_txn_pct", "sebi_fee_per_crore",
+    "stamp_duty_buy_pct", "gst_pct"]],
+];
 const REASONS = { target: "Target", sl_close: "SL (close < BEP−5)", max_sl: "Max SL", trail_sl: "Trail SL (cost)", eod: "EOD" };
 
 /* ---------------- dom helpers ---------------- */
@@ -78,7 +95,22 @@ async function init() {
   $("#strike_range").value = d.strike_range;
   if (d.token_in_env) $("#token").placeholder = "using UPSTOX_ACCESS_TOKEN from server";
   const box = $("#params");
-  for (const [k, v] of Object.entries(d.params)) {
+  const grouped = new Set(PARAM_GROUPS.flatMap(([, keys]) => keys));
+  const groups = [...PARAM_GROUPS, ["Other", Object.keys(d.params).filter((k) => !grouped.has(k))]];
+  for (const [title, keys] of groups) {
+    const present = keys.filter((k) => k in d.params);
+    if (!present.length) continue;
+    box.append(el("h3", { class: "pgroup" }, title));
+    for (const k of present) addParam(box, k, d.params[k]);
+  }
+  fillRuleText(d.params);
+  updateSourceHint(d);
+  document.querySelectorAll("input[name=source]").forEach((r) =>
+    r.addEventListener("change", () => updateSourceHint(d)));
+}
+
+function addParam(box, k, v) {
+  {
     const lab = el("label", {}, PARAM_LABELS[k] || k);
     let inp;
     if (typeof v === "boolean") { inp = el("input", { type: "checkbox", name: k }); inp.checked = v; }
@@ -88,10 +120,6 @@ async function init() {
     lab.append(inp);
     box.append(lab);
   }
-  fillRuleText(d.params);
-  updateSourceHint(d);
-  document.querySelectorAll("input[name=source]").forEach((r) =>
-    r.addEventListener("change", () => updateSourceHint(d)));
 }
 
 function fillRuleText(p) {
@@ -156,12 +184,14 @@ function render() {
 /* ---------------- tiles & chips ---------------- */
 function renderTiles(s) {
   const t = [
-    ["Total points", signed(s.total_points), cls(s.total_points), `${inr(s.total_pnl)} at lot ${state.run.params.lot_size}`],
-    ["Trades", s.trades, "", `${s.wins} won · ${s.losses} lost · ${s.breakeven} flat`],
-    ["Win rate", fmt(s["win_rate_%"], 1) + "%", "", `${s.positive_days}/${s.days} days positive`],
-    ["Avg win / loss", `${signed(s.avg_win)} / ${fmt(s.avg_loss)}`, "", `avg ${signed(s.avg_points)} per trade`],
-    ["Profit factor", s.profit_factor === null ? "–" : fmt(s.profit_factor), "", "gross win ÷ gross loss"],
-    ["Max drawdown", fmt(s.max_drawdown_points) + " pts", "", "peak-to-trough, cumulative"],
+    ["Net P&L (after charges)", inr(s.net_pnl), cls(s.net_pnl), `gross ${inr(s.gross_pnl)} − charges ${inr(s.charges)}`],
+    ["Total points", signed(s.total_points), cls(s.total_points), `${state.run.params.lots} lot(s) × ${state.run.params.lot_size}`],
+    ["Trades", s.trades, "", `${s.wins} won · ${s.losses} lost · ${s.breakeven} flat (net)`],
+    ["Win rate", fmt(s["win_rate_%"], 1) + "%", "", `${s.positive_days}/${s.days} days net positive`],
+    ["Avg win / loss", `${inr(s.avg_win)} / ${inr(s.avg_loss)}`, "", `avg ${inr(s.avg_net_per_trade)} net per trade`],
+    ["Profit factor", s.profit_factor === null ? "–" : fmt(s.profit_factor), "", "net wins ÷ net losses"],
+    ["Max drawdown", inr(s.max_drawdown), "", "net, peak to trough"],
+    ["Days stopped", `${s.days_stopped_max_profit} / ${s.days_stopped_max_loss}`, "", "by max profit / max loss"],
   ];
   $("#tiles").replaceChildren(...t.map(([k, v, c, sub]) => {
     const d = el("div", { class: "tile" });
@@ -181,7 +211,7 @@ function renderChips(r) {
   };
   add("Exits", r.summary.exit_reasons, REASONS);
   add("Entries", r.summary.entry_types, { next_open: "next open", pullback: "pullback" });
-  add("Signals", r.funnel, { signal: "signals", ignored_gap: "ignored (gap)", no_pullback: "no pullback", opened_below_sl: "opened below SL", blocked: "blocked (position open)", entry: "entries" });
+  add("Signals", r.funnel, { signal: "signals", ignored_gap: "ignored (gap)", no_pullback: "no pullback", opened_below_sl: "opened below SL", blocked: "blocked (open position or day stopped)", entry: "entries" });
 }
 
 /* ---------------- equity line ---------------- */
@@ -189,7 +219,7 @@ function drawEquity() {
   const host = $("#equity"); host.replaceChildren();
   const pts = state.run.equity;
   if (!pts.length) { host.append(el("p", { class: "muted" }, "No trades.")); return; }
-  const W = host.clientWidth, H = host.clientHeight, m = { l: 52, r: 16, t: 10, b: 28 };
+  const W = host.clientWidth, H = host.clientHeight, m = { l: 76, r: 16, t: 10, b: 28 };
   const iw = W - m.l - m.r, ih = H - m.t - m.b;
   const data = [{ n: 0, cum: 0 }, ...pts];
   const lo = Math.min(0, ...data.map((d) => d.cum)), hi = Math.max(0, ...data.map((d) => d.cum));
@@ -197,10 +227,10 @@ function drawEquity() {
   const y0 = Math.min(lo, ticks[0]), y1 = Math.max(hi, ticks[ticks.length - 1]);
   const x = (n) => m.l + (n / pts.length) * iw;
   const y = (v) => m.t + ih - ((v - y0) / (y1 - y0 || 1)) * ih;
-  const s = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Cumulative points by trade" });
+  const s = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Cumulative net P&L by trade" });
   for (const t of ticks) {
     s.append(svg("line", { x1: m.l, x2: W - m.r, y1: y(t), y2: y(t), stroke: t === 0 ? "var(--axis)" : "var(--grid)", "stroke-width": 1 }));
-    s.append(svg("text", { x: m.l - 8, y: y(t) + 4, "text-anchor": "end" }, t));
+    s.append(svg("text", { x: m.l - 8, y: y(t) + 4, "text-anchor": "end" }, inr(t)));
   }
   const xt = niceTicks(0, pts.length, Math.min(8, pts.length)).filter((v) => Number.isInteger(v));
   for (const t of xt) s.append(svg("text", { x: x(t), y: H - 8, "text-anchor": "middle" }, t));
@@ -225,7 +255,7 @@ function drawEquity() {
     const p = pts[n - 1];
     cross.setAttribute("x1", x(n)); cross.setAttribute("x2", x(n)); cross.setAttribute("visibility", "visible");
     dot.setAttribute("cx", x(n)); dot.setAttribute("cy", y(p.cum)); dot.setAttribute("visibility", "visible");
-    showTip(e, [[signed(p.cum) + " pts", "cumulative"], [signed(p.points), `trade #${n} · ${p.label}`], [p.date, `exit ${p.time}`]]);
+    showTip(e, [[inr(p.cum), "cumulative net"], [inr(p.net), `trade #${n} · ${p.label} net`], [signed(p.points) + " pts", "points"], [p.date, `exit ${p.time}`]]);
   });
   hit.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); hideTip(); });
   host.append(s);
@@ -266,7 +296,10 @@ function renderDays(rows) {
     { key: "trades", label: "Trades" },
     { key: "wins", label: "Wins" },
     { key: "points", label: "Points", f: (v) => signed(v), color: true },
-    { key: "pnl", label: "P&L", f: (v) => inr(v), color: true },
+    { key: "gross_pnl", label: "Gross", f: (v) => inr(v), color: true },
+    { key: "charges", label: "Charges", f: (v) => inr(v) },
+    { key: "net_pnl", label: "Net P&L", f: (v) => inr(v), color: true },
+    { key: "stopped", label: "Day stopped", left: true, f: (v) => (!v ? "–" : v.startsWith("max profit") ? "Max profit hit" : "Max loss hit") },
   ], rows);
 }
 
@@ -302,7 +335,9 @@ function renderTrades() {
     { key: "exit_time", label: "Exit", left: true, f: (v, r) => `${v} @ ${fmt(r.exit_price)}` },
     { key: "exit_reason", label: "Reason", left: true, f: (v, r) => (REASONS[v] || v) + (r.trailed && v !== "trail_sl" ? " · trailed" : "") },
     { key: "points", label: "Points", f: (v) => signed(v), color: true },
-    { key: "pnl", label: "P&L", f: (v) => inr(v), color: true },
+    { key: "gross_pnl", label: "Gross", f: (v) => inr(v), color: true },
+    { key: "charges", label: "Charges", f: (v) => "₹" + fmt(v) },
+    { key: "net_pnl", label: "Net P&L", f: (v) => inr(v), color: true },
   ], rows, (r, tr) => {
     state.selected = r;
     document.querySelectorAll("#trades tr.sel").forEach((n) => n.classList.remove("sel"));

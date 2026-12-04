@@ -55,7 +55,22 @@ class StrategyParams:
     first_signal_time: time = time(9, 15)
     last_signal_time: time = time(15, 0)  # no new signals after this candle start
     square_off_time: time = time(15, 15)  # close any open trade on this candle's close
-    lot_size: int = 65                    # NIFTY lot size, for rupee P&L
+    lot_size: int = 65                    # NIFTY lot size
+    lots: int = 1                         # quantity = lots x lot_size
+
+    # ---- Daily limits, in rupees of NET P&L (after charges). 0 = off ----
+    # Once the day's realised net P&L reaches +max_profit_per_day or
+    # -max_loss_per_day, no new trade is taken that day.
+    max_profit_per_day: float = 0.0
+    max_loss_per_day: float = 0.0
+
+    # ---- Trade charges (Indian index options; check your broker's rates) ----
+    brokerage_per_order: float = 20.0     # Rs per executed order (2 per trade)
+    stt_sell_pct: float = 0.1             # % of SELL premium turnover
+    exchange_txn_pct: float = 0.03503     # % of premium turnover, both sides (NSE)
+    sebi_fee_per_crore: float = 10.0      # Rs per Rs 1 crore turnover, both sides
+    stamp_duty_buy_pct: float = 0.003     # % of BUY premium turnover
+    gst_pct: float = 18.0                 # on brokerage + exchange + SEBI fees
 
     def as_dict(self) -> dict:
         d = asdict(self)
