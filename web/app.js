@@ -16,6 +16,7 @@ const PARAM_LABELS = {
   max_sl_points: "Max SL (pts from entry)",
   trail_trigger_points: "Trail to cost at + (pts)",
   trail_on_close: "Cost stop needs candle close",
+  skip_after_max_sl: "After a Max SL hit, skip the next entry on that strike",
   max_trades_per_leg: "Max trades per strike side / day",
   max_trades_per_day: "No. of trades per day (0 = no limit)",
   one_position_at_a_time: "One position at a time (no new order while a trade is running)",
@@ -36,7 +37,8 @@ const PARAM_LABELS = {
 };
 const PARAM_GROUPS = [
   ["Entry & exit rules", ["max_signal_gap", "require_green", "entry_gap", "pullback_threshold", "wait_candles",
-    "target_points", "sl_buffer", "max_sl_points", "trail_trigger_points", "trail_on_close"]],
+    "target_points", "sl_buffer", "max_sl_points", "trail_trigger_points", "trail_on_close",
+    "skip_after_max_sl"]],
   ["Session & daily risk", ["first_signal_time", "last_signal_time", "square_off_time", "max_trades_per_day", "max_trades_per_leg",
     "one_position_at_a_time", "max_profit_per_day", "max_loss_per_day", "square_off_on_day_limit", "lot_size", "lots"]],
   ["Trade charges", ["brokerage_per_order", "stt_sell_pct", "exchange_txn_pct", "sebi_fee_per_crore",
@@ -213,7 +215,7 @@ function renderChips(r) {
   };
   add("Exits", r.summary.exit_reasons, REASONS);
   add("Entries", r.summary.entry_types, { next_open: "next open", pullback: "pullback" });
-  add("Signals", r.funnel, { signal: "signals", ignored_gap: "ignored (gap)", no_pullback: "no pullback", opened_below_sl: "opened below SL", blocked: "blocked (open position or day stopped)", entry: "entries" });
+  add("Signals", r.funnel, { signal: "signals", ignored_gap: "ignored (gap)", no_pullback: "no pullback", opened_below_sl: "opened below SL", blocked: "blocked (open position or day stopped)", skipped_after_max_sl: "skipped after Max SL", entry: "entries" });
 }
 
 /* ---------------- equity line ---------------- */
@@ -438,7 +440,7 @@ function drawLeg() {
     const xx = x(idx[t.exit_time] ?? candles.length - 1), xy = y(t.exit_price);
     s.append(svg("circle", { cx: xx, cy: xy, r: 5, fill: t.points >= 0 ? "var(--good)" : "var(--critical)", stroke: "var(--surface-1)", "stroke-width": 2 }));
   });
-  const sig = new Set(legData.events.filter((e) => e.kind === "signal" || e.kind === "ignored_gap").map((e) => e.time));
+  const sig = new Set(legData.events.filter((e) => e.kind === "signal" || e.kind === "ignored_gap" || e.kind === "skipped_after_max_sl").map((e) => e.time));
   candles.forEach((c, i) => { if (sig.has(c.t)) s.append(svg("text", { x: x(i), y: y(c.l) + 14, "text-anchor": "middle", class: "lbl" }, "▲")); });
 
   // right-edge labels, nudged apart so they never overlap

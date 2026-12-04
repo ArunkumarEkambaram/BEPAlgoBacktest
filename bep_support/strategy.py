@@ -20,6 +20,8 @@ Max SL      LOW <= entry - 15                           -> exit at entry - 15 (i
 Target      HIGH >= entry + 30                          -> exit at entry + 30.
 Trail       HIGH >= entry + 20 (152.5 -> 172.5)         -> stop moves to cost (152.5).
 EOD         Any open trade is closed at the square-off candle's close.
+Skip        (skip_after_max_sl) after a Max SL exit, the next valid signal on
+            the same leg is skipped; the one after that can trade.
 
 Intrabar order is unknown on 5-min candles, so ties are resolved
 conservatively: stops before target, and a trail armed on a candle only
@@ -54,6 +56,7 @@ class LegSim:
         self.trade = None
         self.trailed = False
         self.blocked_logged = False
+        self.skip_next = False      # set by a Max SL exit when skip_after_max_sl is on
 
     # ------------------------------------------------------------ helpers
     def log(self, c, kind, detail):
@@ -93,6 +96,8 @@ class LegSim:
                             f"net Rs {t.net_pnl:+.2f} after Rs {t.charges:.2f} charges)")
         self.trade = None
         self.state = IDLE
+        if reason == "max_sl" and self.p.skip_after_max_sl:
+            self.skip_next = True
 
     def _manage(self, c, check_upside=True):
         """Exit checks for the open trade on candle c."""
@@ -136,6 +141,10 @@ class LegSim:
                     if gap > p.max_signal_gap:
                         self.log(c, "ignored_gap",
                                  f"close {c.close} is {gap:.2f} above BEP {bep} (> {p.max_signal_gap})")
+                    elif self.skip_next:
+                        self.skip_next = False
+                        self.log(c, "skipped_after_max_sl",
+                                 f"close {c.close}, BEP {bep}: first signal after a Max SL exit, skipped")
                     else:
                         self.signal = (i, c)
                         self.state = PENDING
