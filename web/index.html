@@ -33,6 +33,7 @@
         <label>To <input type="date" name="to" id="to"></label>
         <label>Strikes ATM ±<input type="number" name="strike_range" id="strike_range" min="0" max="30" class="narrow"></label>
         <button type="submit" id="run-btn">Run backtest</button>
+        <button type="button" id="reset-btn" class="btn-ghost" title="Put every strategy parameter back to its default and clear the Upstox token">Reset</button>
       </div>
       <p class="hint" id="src-hint"></p>
       <details>
@@ -116,6 +117,7 @@
       <li><b>Wait:</b> otherwise buy when price comes back to BEP + <span data-p="pullback_threshold"></span> (155), within <span data-p="wait_candles"></span> candle(s) after the crossing candle; if it doesn't, no order.</li>
       <li><b>Stop loss:</b> a 5-min candle closes below BEP − <span data-p="sl_buffer"></span> (145). Max loss <span data-p="max_sl_points"></span> points from entry.</li>
       <li><b>Target:</b> entry + <span data-p="target_points"></span>. <b>Trail:</b> at entry + <span data-p="trail_trigger_points"></span> the stop moves to cost (152.5 → 172.5 → SL 152.5).</li>
+      <li><b>Skip after Max SL</b> (checkbox): after a trade exits at Max SL, the next signal on that same strike and side is skipped; the one after can trade.</li>
       <li><b>Daily limits:</b> once the day's realised net P&amp;L (after charges) reaches max profit ₹<span data-p="max_profit_per_day"></span> or max loss ₹<span data-p="max_loss_per_day"></span>, no more trades that day (0 = off). With <i>Square off open trades</i> ticked, trades still open are also closed at that candle's close.</li>
       <li><b>Trades per day:</b> at most <span data-p="max_trades_per_day"></span> trades a day across all strikes (0 = no limit); later signals are blocked.</li>
       <li><b>One position at a time</b> (checkbox): while a trade is running, signals on other strikes are blocked.</li>

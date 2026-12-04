@@ -81,6 +81,7 @@ RULES = [
     ("Exit", "Max SL (pts below entry, intrabar)", "max_sl_points"),
     ("Exit", "Trail stop to cost once price is up (pts)", "trail_trigger_points"),
     ("Exit", "Cost stop needs a 5-min close (instead of intrabar)", "trail_on_close"),
+    ("Exit", "Skip the next signal on that strike after a Max SL exit", "skip_after_max_sl"),
     ("Session", "First signal from (candle start)", "first_signal_time"),
     ("Session", "No new signals after (candle start)", "last_signal_time"),
     ("Session", "Square off open trades on this candle", "square_off_time"),

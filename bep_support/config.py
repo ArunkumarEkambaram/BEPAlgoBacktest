@@ -42,6 +42,9 @@ class StrategyParams:
     # False: cost stop is hit intrabar (LOW <= cost, exit at cost).
     # True : cost stop needs a 5-min CLOSE <= cost (exit at that close).
     trail_on_close: bool = False
+    # True: after a Max SL exit, the next signal on that same strike + side
+    # is skipped (logged as "skipped_after_max_sl"); the one after can trade.
+    skip_after_max_sl: bool = False
 
     # ---- Session / risk ----
     max_trades_per_leg: int = 2           # per strike+side per day
