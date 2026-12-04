@@ -51,7 +51,7 @@ def summarize(trades: list, events: list = ()) -> dict:
 
 
 def signal_funnel(events: list) -> dict:
-    skip = ("exit", "trail", "day_limit", "recheck_1m", "recheck_missing")
+    skip = ("exit", "trail", "day_limit", "recheck_1m", "recheck_missing", "sl_candle")
     return dict(Counter(e.kind for e in events if e.kind not in skip))
 
 
@@ -75,12 +75,14 @@ def write_csv(rows: list, cls, path: str):
 RULES = [
     ("Entry", "Signal candle must be green (close > open)", "require_green"),
     ("Entry", "Ignore signal if it closes more than this above BEP (pts)", "max_signal_gap"),
-    ("Entry", "Buy at next candle open if it opens within BEP + (pts)", "entry_gap"),
+    ("Entry", "Confirmation entry: buy at the next candle's close, only if it closes above BEP", "confirm_entry"),
+    ("Entry", "Buy at next candle open (or confirmation close) if within BEP + (pts)", "entry_gap"),
     ("Entry", "Otherwise wait for price to come back to BEP + (pts)", "pullback_threshold"),
     ("Entry", "Pullback order stays live for (candles after the crossing candle)", "wait_candles"),
     ("Entry", "Ignore signal if its candle range (high - low) is more than (pts, 0 = off)", "max_signal_range"),
     ("Exit", "Target (pts above entry)", "target_points"),
-    ("Exit", "Stop loss: 5-min close below BEP - (pts)", "sl_buffer"),
+    ("Exit", "Stop loss: SL candle close below BEP - (pts)", "sl_buffer"),
+    ("Exit", "SL candle (minutes)", "sl_candle_minutes"),
     ("Exit", "Max SL (pts below entry, intrabar)", "max_sl_points"),
     ("Exit", "Trail stop to cost once price is up (pts)", "trail_trigger_points"),
     ("Exit", "Cost stop needs a 5-min close (instead of intrabar)", "trail_on_close"),

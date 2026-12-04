@@ -117,6 +117,8 @@
       <li><b>Wait:</b> otherwise buy when price comes back to BEP + <span data-p="pullback_threshold"></span> (155), within <span data-p="wait_candles"></span> candle(s) after the crossing candle; if it doesn't, no order.</li>
       <li><b>Stop loss:</b> a 5-min candle closes below BEP − <span data-p="sl_buffer"></span> (145). Max loss <span data-p="max_sl_points"></span> points from entry.</li>
       <li><b>Target:</b> entry + <span data-p="target_points"></span>. <b>Trail:</b> at entry + <span data-p="trail_trigger_points"></span> the stop moves to cost (152.5 → 172.5 → SL 152.5).</li>
+      <li><b>Confirmation entry</b> (checkbox): instead of buying the next candle's open, wait for it to close. Closes above BEP within BEP + <span data-p="entry_gap"></span> → buy at that close; closes higher → wait for the pullback; closes at or below BEP → no trade.</li>
+      <li><b>SL candle</b> (<span data-p="sl_candle_minutes"></span> min): the "close below BEP − <span data-p="sl_buffer"></span>" stop is checked on 5-min or 3-min candle closes. 3 min is built from 1-min data, and the open trade is then followed minute by minute.</li>
       <li><b>Signal candle range</b> (0 = off): ignore a signal whose candle is more than <span data-p="max_signal_range"></span> points from high to low.</li>
       <li><b>1-min re-check</b> (checkbox): when one 5-min candle reaches both the stop and the target (or trail trigger), its 1-min candles decide which came first. Off: the stop is assumed first.</li>
       <li><b>Skip after Max SL</b> (checkbox): after a trade exits at Max SL, the next signal on that same strike and side is skipped; the one after can trade.</li>
