@@ -69,7 +69,86 @@ def write_csv(rows: list, cls, path: str):
             w.writerow(asdict(r))
 
 
-def export(trades: list, events: list, out_dir: str):
+# (section, rule in words, setting name) — the order rules are listed in events.csv
+RULES = [
+    ("Entry", "Signal candle must be green (close > open)", "require_green"),
+    ("Entry", "Ignore signal if it closes more than this above BEP (pts)", "max_signal_gap"),
+    ("Entry", "Buy at next candle open if it opens within BEP + (pts)", "entry_gap"),
+    ("Entry", "Otherwise wait for price to come back to BEP + (pts)", "pullback_threshold"),
+    ("Entry", "Pullback order stays live for (candles after the crossing candle)", "wait_candles"),
+    ("Exit", "Target (pts above entry)", "target_points"),
+    ("Exit", "Stop loss: 5-min close below BEP - (pts)", "sl_buffer"),
+    ("Exit", "Max SL (pts below entry, intrabar)", "max_sl_points"),
+    ("Exit", "Trail stop to cost once price is up (pts)", "trail_trigger_points"),
+    ("Exit", "Cost stop needs a 5-min close (instead of intrabar)", "trail_on_close"),
+    ("Session", "First signal from (candle start)", "first_signal_time"),
+    ("Session", "No new signals after (candle start)", "last_signal_time"),
+    ("Session", "Square off open trades on this candle", "square_off_time"),
+    ("Risk", "Max trades per strike side per day", "max_trades_per_leg"),
+    ("Risk", "One position at a time", "one_position_at_a_time"),
+    ("Risk", "Max profit per day (Rs net, 0 = off)", "max_profit_per_day"),
+    ("Risk", "Max loss per day (Rs net, 0 = off)", "max_loss_per_day"),
+    ("Risk", "Square off open trades when a daily limit is hit", "square_off_on_day_limit"),
+    ("Risk", "Lot size", "lot_size"),
+    ("Risk", "Lots per trade", "lots"),
+    ("Charges", "Brokerage per order (Rs)", "brokerage_per_order"),
+    ("Charges", "STT on sell (%)", "stt_sell_pct"),
+    ("Charges", "Exchange transaction charge (%)", "exchange_txn_pct"),
+    ("Charges", "SEBI fee (Rs per crore)", "sebi_fee_per_crore"),
+    ("Charges", "Stamp duty on buy (%)", "stamp_duty_buy_pct"),
+    ("Charges", "GST (%)", "gst_pct"),
+]
+
+
+def rule_rows(params, run_info: dict = None) -> list:
+    """[section, rule, setting, value] rows describing how a run was configured."""
+    rows = [["Run", label, key, value] for key, label, value in (run_info or {}).get("rows", [])]
+    values = params.as_dict()
+    listed = set()
+    for section, label, key in RULES:
+        if key in values:
+            rows.append([section, label, key, _fmt_value(values[key])])
+            listed.add(key)
+    for key, value in values.items():          # anything added later and not described yet
+        if key not in listed:
+            rows.append(["Other", key, key, _fmt_value(value)])
+    return rows
+
+
+def _fmt_value(v):
+    if isinstance(v, bool):
+        return "Yes" if v else "No"
+    return v
+
+
+def write_events_csv(f, events: list, params, run_info: dict = None):
+    """events.csv: the rules used for the run, a blank row, then the event log."""
+    w = csv.writer(f)
+    w.writerow(["Rules used for this run"])
+    w.writerow(["section", "rule", "setting", "value"])
+    w.writerows(rule_rows(params, run_info))
+    w.writerow([])
+    names = [fl.name for fl in fields(Event)]
+    w.writerow(names)
+    for e in events:
+        d = asdict(e)
+        w.writerow([d[n] for n in names])
+
+
+def run_info_rows(dates: list, source: str, strike_range) -> dict:
+    span = f"{dates[0]} to {dates[-1]}" if len(dates) > 1 else (dates[0] if dates else "")
+    return {"rows": [("dates", "Dates", span),
+                     ("source", "Data source", source),
+                     ("strike_range", "Strikes (ATM +/- N)", strike_range)]}
+
+
+def export(trades: list, events: list, out_dir: str, params=None, run_info: dict = None):
     write_csv(trades, Trade, os.path.join(out_dir, "trades.csv"))
-    write_csv(events, Event, os.path.join(out_dir, "events.csv"))
-    return os.path.join(out_dir, "trades.csv"), os.path.join(out_dir, "events.csv")
+    epath = os.path.join(out_dir, "events.csv")
+    if params is None:
+        write_csv(events, Event, epath)
+    else:
+        os.makedirs(out_dir or ".", exist_ok=True)
+        with open(epath, "w", newline="") as f:
+            write_events_csv(f, events, params, run_info)
+    return os.path.join(out_dir, "trades.csv"), epath

@@ -20,7 +20,7 @@ from bep_support import config
 from bep_support.config import StrategyParams
 from bep_support.data_sources import CsvSource, UpstoxSource
 from bep_support.engine import run_days
-from bep_support.report import export, print_summary, signal_funnel, summarize
+from bep_support.report import export, print_summary, run_info_rows, signal_funnel, summarize
 
 
 def _weekdays(frm: str, to: str):
@@ -90,7 +90,9 @@ def main(argv=None):
         print("  warning:", e)
 
     print_summary(summarize(trades, events), signal_funnel(events))
-    tpath, epath = export(trades, events, args.out)
+    src = f"CSV {args.csv}" if args.csv else "Upstox"
+    tpath, epath = export(trades, events, args.out, params,
+                          run_info_rows(dates, src, args.strike_range))
     print(f"\nTrades -> {tpath}\nEvents -> {epath}")
 
 
