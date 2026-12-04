@@ -54,6 +54,19 @@ def _to_candle(row) -> Candle:
                   float(row[3]), float(row[4]))
 
 
+def _read_candles(path: str) -> dict:
+    out = {}
+    with open(path, newline="") as f:
+        for r in csv.DictReader(f):
+            key = (int(float(r["strike"])), r["option_type"].strip().upper())
+            out.setdefault(key, []).append(Candle(
+                _parse_ts(r["timestamp"]), float(r["open"]), float(r["high"]),
+                float(r["low"]), float(r["close"])))
+    for lst in out.values():
+        lst.sort(key=lambda c: c.ts)
+    return out
+
+
 # ---------------------------------------------------------------------------
 # CSV
 # ---------------------------------------------------------------------------
@@ -67,6 +80,8 @@ class CsvSource:
         strike,ce_prev_close,pe_prev_close
     Optional <root>/<YYYY-MM-DD>/meta.csv
         key,value      (expiry, underlying_open)
+    Optional <root>/<YYYY-MM-DD>/candles_1m.csv   (for the 1-min re-check)
+        same columns as candles.csv, 1-minute candles
     """
 
     def __init__(self, root: str):
@@ -99,14 +114,17 @@ class CsvSource:
                 else:
                     day.beps[strike] = calc_bep(r["ce_prev_close"], r["pe_prev_close"])
 
-        with open(os.path.join(folder, "candles.csv"), newline="") as f:
-            for r in csv.DictReader(f):
-                key = (int(float(r["strike"])), r["option_type"].strip().upper())
-                day.candles.setdefault(key, []).append(Candle(
-                    _parse_ts(r["timestamp"]), float(r["open"]), float(r["high"]),
-                    float(r["low"]), float(r["close"])))
-        for lst in day.candles.values():
-            lst.sort(key=lambda c: c.ts)
+        day.candles = _read_candles(os.path.join(folder, "candles.csv"))
+        one_min = os.path.join(folder, "candles_1m.csv")
+        cache = {}
+
+        def minute_loader(strike, opt):
+            if not os.path.exists(one_min):
+                raise RuntimeError(f"no {one_min}")
+            if "all" not in cache:
+                cache["all"] = _read_candles(one_min)
+            return cache["all"].get((strike, opt), [])
+        day.minute_loader = minute_loader
 
         if strike_range is not None and day.underlying_open is not None:
             keep = set(strikes_around(atm_strike(day.underlying_open), day.beps, strike_range))
@@ -246,4 +264,9 @@ class UpstoxSource:
                 day.beps[strike] = bep
                 for opt, lst in cs.items():
                     day.candles[(strike, opt)] = lst
+
+        def minute_loader(strike, opt):
+            # one call per leg, only when a candle needs the 1-min re-check
+            return self.candles(mapping[strike][opt], date, date, interval=1, expired=expired)
+        day.minute_loader = minute_loader
         return day

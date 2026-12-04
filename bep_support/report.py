@@ -42,6 +42,7 @@ def summarize(trades: list, events: list = ()) -> dict:
         "max_drawdown": round(dd, 2),
         "exit_reasons": dict(Counter(t.exit_reason for t in trades)),
         "entry_types": dict(Counter(t.entry_type for t in trades)),
+        "rechecked_1m": sum(1 for t in trades if t.rechecked_1m),
         "days": len(by_day),
         "positive_days": sum(1 for v in by_day.values() if v > 0),
         "days_stopped_max_profit": stops.get("max_profit", 0),
@@ -50,7 +51,8 @@ def summarize(trades: list, events: list = ()) -> dict:
 
 
 def signal_funnel(events: list) -> dict:
-    return dict(Counter(e.kind for e in events if e.kind not in ("exit", "trail", "day_limit")))
+    skip = ("exit", "trail", "day_limit", "recheck_1m", "recheck_missing")
+    return dict(Counter(e.kind for e in events if e.kind not in skip))
 
 
 def print_summary(summary: dict, funnel: dict, out=print):
@@ -76,11 +78,13 @@ RULES = [
     ("Entry", "Buy at next candle open if it opens within BEP + (pts)", "entry_gap"),
     ("Entry", "Otherwise wait for price to come back to BEP + (pts)", "pullback_threshold"),
     ("Entry", "Pullback order stays live for (candles after the crossing candle)", "wait_candles"),
+    ("Entry", "Ignore signal if its candle range (high - low) is more than (pts, 0 = off)", "max_signal_range"),
     ("Exit", "Target (pts above entry)", "target_points"),
     ("Exit", "Stop loss: 5-min close below BEP - (pts)", "sl_buffer"),
     ("Exit", "Max SL (pts below entry, intrabar)", "max_sl_points"),
     ("Exit", "Trail stop to cost once price is up (pts)", "trail_trigger_points"),
     ("Exit", "Cost stop needs a 5-min close (instead of intrabar)", "trail_on_close"),
+    ("Exit", "Re-check candles that hit both stop and target/trail with 1-min data", "recheck_with_1min"),
     ("Exit", "Skip the next signal on that strike after a Max SL exit", "skip_after_max_sl"),
     ("Session", "First signal from (candle start)", "first_signal_time"),
     ("Session", "No new signals after (candle start)", "last_signal_time"),

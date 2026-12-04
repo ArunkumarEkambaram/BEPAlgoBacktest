@@ -42,6 +42,17 @@ class StrategyParams:
     # False: cost stop is hit intrabar (LOW <= cost, exit at cost).
     # True : cost stop needs a 5-min CLOSE <= cost (exit at that close).
     trail_on_close: bool = False
+    # Signal-candle volatility filter: ignore a signal whose candle range
+    # (HIGH - LOW) is more than this many points. 0 = off. A wide signal
+    # candle usually means the next candle is wide too, and a 12-15 pt Max SL
+    # sits inside its noise.
+    max_signal_range: float = 0.0
+    # True: when one 5-min candle reaches both a stop (Max SL / cost) and the
+    # target or trail trigger, fetch that leg's 1-min candles and replay the
+    # candle minute by minute to see which came first. Also lets a pullback
+    # fill candle reach its target/trail after the fill minute. Off: the stop
+    # is assumed to come first (conservative).
+    recheck_with_1min: bool = False
     # True: after a Max SL exit, the next signal on that same strike + side
     # is skipped (logged as "skipped_after_max_sl"); the one after can trade.
     skip_after_max_sl: bool = False

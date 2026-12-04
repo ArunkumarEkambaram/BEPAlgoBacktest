@@ -40,6 +40,9 @@ class Trade:
     gross_pnl: Optional[float] = None   # points x qty
     charges: Optional[float] = None     # brokerage, STT, exchange, SEBI, stamp, GST
     net_pnl: Optional[float] = None     # gross_pnl - charges
+    signal_range: Optional[float] = None        # signal candle HIGH - LOW
+    entry_candle_range: Optional[float] = None  # entry candle HIGH - LOW
+    rechecked_1m: bool = False                  # an exit/trail was decided on 1-min data
 
     def close(self, when: str, price: float, reason: str, qty: int, charges: float):
         self.exit_time = when
@@ -72,3 +75,6 @@ class DayData:
     beps: dict = field(default_factory=dict)      # strike -> BEP
     candles: dict = field(default_factory=dict)   # (strike, "CE"/"PE") -> [Candle]
     errors: list = field(default_factory=list)
+    # Optional callable (strike, "CE"/"PE") -> [1-min Candle] for the day,
+    # used by the 1-min re-check. Fetched lazily, only for candles that need it.
+    minute_loader: object = field(default=None, repr=False)
