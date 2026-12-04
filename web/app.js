@@ -8,11 +8,13 @@ const state = { run: null, sort: { key: null, dir: 1 }, selected: null };
 const PARAM_LABELS = {
   require_green: "Signal candle must be green",
   max_signal_gap: "Ignore if close > BEP + (pts)",
-  entry_gap: "Enter at next open if within BEP + (pts)",
+  entry_gap: "Enter at next open (or confirmation close) if within BEP + (pts)",
   pullback_threshold: "Else wait for BEP + (pts)",
   wait_candles: "Wait up to (candles after cross)",
   target_points: "Target (pts)",
-  sl_buffer: "SL: 5-min close below BEP − (pts)",
+  sl_buffer: "SL: candle close below BEP − (pts)",
+  sl_candle_minutes: "SL candle",
+  confirm_entry: "Confirmation entry (buy at next candle's close, only if it closes above BEP)",
   max_sl_points: "Max SL (pts from entry)",
   trail_trigger_points: "Trail to cost at + (pts)",
   trail_on_close: "Cost stop needs candle close",
@@ -38,14 +40,16 @@ const PARAM_LABELS = {
   gst_pct: "GST (%)",
 };
 const PARAM_GROUPS = [
-  ["Entry & exit rules", ["max_signal_gap", "max_signal_range", "require_green", "entry_gap", "pullback_threshold", "wait_candles",
-    "target_points", "sl_buffer", "max_sl_points", "trail_trigger_points", "trail_on_close",
+  ["Entry & exit rules", ["max_signal_gap", "max_signal_range", "require_green", "confirm_entry", "entry_gap", "pullback_threshold", "wait_candles",
+    "target_points", "sl_buffer", "sl_candle_minutes", "max_sl_points", "trail_trigger_points", "trail_on_close",
     "recheck_with_1min", "skip_after_max_sl"]],
   ["Session & daily risk", ["first_signal_time", "last_signal_time", "square_off_time", "max_trades_per_day", "max_trades_per_leg",
     "one_position_at_a_time", "max_profit_per_day", "max_loss_per_day", "square_off_on_day_limit", "lot_size", "lots"]],
   ["Trade charges", ["brokerage_per_order", "stt_sell_pct", "exchange_txn_pct", "sebi_fee_per_crore",
     "stamp_duty_buy_pct", "gst_pct"]],
 ];
+const SELECTS = { sl_candle_minutes: [["5", "5 min"], ["3", "3 min (needs 1-min data)"]] };
+const ENTRY_TYPES = { next_open: "next open", pullback: "pullback", confirm_close: "confirmation close" };
 const REASONS = { target: "Target", sl_close: "SL (close < BEP−5)", max_sl: "Max SL", trail_sl: "Trail SL (cost)", eod: "EOD", day_limit: "Day limit square-off" };
 
 /* ---------------- dom helpers ---------------- */
@@ -130,7 +134,12 @@ function addParam(box, k, v) {
   {
     const lab = el("label", {}, PARAM_LABELS[k] || k);
     let inp;
-    if (typeof v === "boolean") { inp = el("input", { type: "checkbox", name: k }); inp.checked = v; }
+    if (SELECTS[k]) {
+      inp = el("select", { name: k });
+      for (const [val, text] of SELECTS[k]) inp.append(el("option", { value: val }, text));
+      inp.value = String(v);
+    }
+    else if (typeof v === "boolean") { inp = el("input", { type: "checkbox", name: k }); inp.checked = v; }
     else if (typeof v === "string") inp = el("input", { type: "time", name: k, value: v });
     else inp = el("input", { type: "number", name: k, value: v, step: "any" });
     inp.dataset.param = "1";
@@ -227,9 +236,9 @@ function renderChips(r) {
     box.append(c);
   };
   add("Exits", r.summary.exit_reasons, REASONS);
-  add("Entries", r.summary.entry_types, { next_open: "next open", pullback: "pullback" });
+  add("Entries", r.summary.entry_types, ENTRY_TYPES);
   if (r.summary.rechecked_1m) add("1-min re-check", { trades: r.summary.rechecked_1m });
-  add("Signals", r.funnel, { signal: "signals", ignored_gap: "ignored (gap)", ignored_range: "ignored (candle range)", no_pullback: "no pullback", opened_below_sl: "opened below SL", blocked: "blocked (open position or day stopped)", skipped_after_max_sl: "skipped after Max SL", entry: "entries" });
+  add("Signals", r.funnel, { signal: "signals", ignored_gap: "ignored (gap)", ignored_range: "ignored (candle range)", no_pullback: "no pullback", opened_below_sl: "opened below SL", not_confirmed: "not confirmed (closed ≤ BEP)", blocked: "blocked (open position or day stopped)", skipped_after_max_sl: "skipped after Max SL", entry: "entries" });
 }
 
 /* ---------------- equity line ---------------- */
@@ -346,7 +355,7 @@ function renderTrades() {
     { key: "bep", label: "BEP", f: (v) => fmt(v) },
     { key: "signal_time", label: "Signal", left: true, f: (v, r) => `${v} @ ${fmt(r.signal_close)}` },
     { key: "signal_range", label: "Sig range", f: (v) => fmt(v) },
-    { key: "entry_type", label: "Entry type", left: true, f: (v) => (v === "next_open" ? "next open" : "pullback") },
+    { key: "entry_type", label: "Entry type", left: true, f: (v) => ENTRY_TYPES[v] || v },
     { key: "entry_time", label: "Entry", left: true, f: (v, r) => `${v} @ ${fmt(r.entry_price)}` },
     { key: "initial_sl", label: "SL (close)", f: (v) => fmt(v) },
     { key: "hard_sl", label: "Max SL", f: (v) => fmt(v) },

@@ -33,8 +33,12 @@ class StrategyParams:
 
     # ---- Exit ----
     target_points: float = 30.0
-    # Stop: a 5-min candle CLOSES below BEP - sl_buffer -> exit at that close.
+    # Stop: an SL candle CLOSES below BEP - sl_buffer -> exit at that close.
     sl_buffer: float = 5.0
+    # SL candle size in minutes: 5 (the strategy's own candles) or 3.
+    # 3 checks the close stop on 3-min closes (09:18, 09:21, ...), built from
+    # 1-min data; the open trade is then managed minute by minute.
+    sl_candle_minutes: int = 5
     # Hard cap on loss: exit intrabar at entry - max_sl_points.
     max_sl_points: float = 15.0
     # Once HIGH reaches entry + trail_trigger_points, the stop moves to cost.
@@ -47,6 +51,11 @@ class StrategyParams:
     # candle usually means the next candle is wide too, and a 12-15 pt Max SL
     # sits inside its noise.
     max_signal_range: float = 0.0
+    # Confirmation entry: instead of buying the next candle's OPEN, wait for
+    # that candle to CLOSE above BEP. Close within BEP + entry_gap -> buy at
+    # that close; close higher -> wait for the pullback to BEP +
+    # pullback_threshold; close at/below BEP -> no trade ("not_confirmed").
+    confirm_entry: bool = False
     # True: when one 5-min candle reaches both a stop (Max SL / cost) and the
     # target or trail trigger, fetch that leg's 1-min candles and replay the
     # candle minute by minute to see which came first. Also lets a pullback
@@ -89,6 +98,10 @@ class StrategyParams:
     sebi_fee_per_crore: float = 10.0      # Rs per Rs 1 crore turnover, both sides
     stamp_duty_buy_pct: float = 0.003     # % of BUY premium turnover
     gst_pct: float = 18.0                 # on brokerage + exchange + SEBI fees
+
+    def __post_init__(self):
+        if self.sl_candle_minutes not in (3, 5):
+            raise ValueError("sl_candle_minutes must be 3 or 5")
 
     def as_dict(self) -> dict:
         d = asdict(self)
