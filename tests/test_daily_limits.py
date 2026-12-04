@@ -67,3 +67,35 @@ def test_open_trade_runs_to_its_own_exit_after_stop():
     trades, _ = run_day(day({(25500, "CE"): LOSS, (25600, "CE"): running}), p)
     b = [t for t in trades if t.strike == 25600][0]
     assert b.exit_reason == "eod"
+
+
+RUNNING = bars((148, 153, 146, 152), (152, 156, 151, 155), (155, 158, 154, 157), FLAT, FLAT, FLAT, FLAT)
+
+
+def test_square_off_closes_open_trades_on_max_loss():
+    # LOSS exits 09:25 and hits the limit; RUNNING (in since 09:20) closes at the 09:25 close.
+    p = StrategyParams(max_loss_per_day=500, square_off_on_day_limit=True)
+    trades, _ = run_day(day({(25500, "CE"): LOSS, (25600, "CE"): RUNNING}), p)
+    b = [t for t in trades if t.strike == 25600][0]
+    assert (b.exit_reason, b.exit_time, b.exit_price) == ("day_limit", "09:25", 157.0)
+
+
+def test_square_off_on_max_profit():
+    p = StrategyParams(max_profit_per_day=1500, square_off_on_day_limit=True)
+    trades, _ = run_day(day({(25500, "CE"): WIN, (25600, "CE"): RUNNING}), p)
+    b = [t for t in trades if t.strike == 25600][0]
+    assert (b.exit_reason, b.exit_time) == ("day_limit", "09:25")
+
+
+def test_square_off_uses_last_candle_when_leg_has_a_gap():
+    gappy = RUNNING[:2] + RUNNING[3:]          # no 09:25 candle for this leg
+    p = StrategyParams(max_loss_per_day=500, square_off_on_day_limit=True)
+    trades, _ = run_day(day({(25500, "CE"): LOSS, (25600, "CE"): gappy}), p)
+    b = [t for t in trades if t.strike == 25600][0]
+    assert (b.exit_reason, b.exit_time, b.exit_price) == ("day_limit", "09:20", 155.0)
+
+
+def test_square_off_does_nothing_without_a_limit_hit():
+    p = StrategyParams(max_loss_per_day=50000, square_off_on_day_limit=True)
+    trades, _ = run_day(day({(25500, "CE"): LOSS, (25600, "CE"): RUNNING}), p)
+    assert all(t.exit_reason != "day_limit" for t in trades)
