@@ -20,6 +20,9 @@ Max SL      LOW <= entry - 15                           -> exit at entry - 15 (i
 Target      HIGH >= entry + 30                          -> exit at entry + 30.
 Trail       HIGH >= entry + 20 (152.5 -> 172.5)         -> stop moves to cost (152.5).
 EOD         Any open trade is closed at the square-off candle's close.
+Range       (max_signal_range) signal candle HIGH - LOW above it -> ignore.
+1-min       (recheck_with_1min) a candle that hits both a stop and the
+            target/trail trigger is replayed on 1-min candles.
 Skip        (skip_after_max_sl) after a Max SL exit, the next valid signal on
             the same leg is skipped; the one after that can trade.
 
@@ -28,7 +31,9 @@ conservatively: stops before target, and a trail armed on a candle only
 protects from the NEXT candle on. On a pullback-fill candle the target and
 trail are not checked (the high may have printed before the fill).
 """
-from .config import StrategyParams
+from datetime import timedelta
+
+from .config import CANDLE_MINUTES, StrategyParams
 from .charges import trade_charges
 from .models import Candle, Event, Trade
 
@@ -47,8 +52,11 @@ class LegSim:
     """
 
     def __init__(self, candles: list, bep: float, p: StrategyParams,
-                 strike: int = 0, option_type: str = "", date: str = ""):
+                 strike: int = 0, option_type: str = "", date: str = "",
+                 minute_loader=None):
         self.candles, self.bep, self.p = candles, bep, p
+        self.minute_loader = minute_loader   # () -> [1-min Candle] for this leg
+        self._minutes = None
         self.strike, self.option_type, self.date = strike, option_type, date
         self.trades, self.events = [], []
         self.state = IDLE
@@ -79,6 +87,8 @@ class LegSim:
             initial_sl=round(bep - p.sl_buffer, 2),
             hard_sl=round(price - p.max_sl_points, 2),
             target=round(price + p.target_points, 2),
+            signal_range=round(sig.high - sig.low, 2),
+            entry_candle_range=round(c.high - c.low, 2),
         )
         self.trailed = False
         self.blocked_logged = False
@@ -99,9 +109,21 @@ class LegSim:
         if reason == "max_sl" and self.p.skip_after_max_sl:
             self.skip_next = True
 
-    def _manage(self, c, check_upside=True):
-        """Exit checks for the open trade on candle c."""
+    def _manage(self, c, check_upside=True, fill_level=None):
+        """Exit checks for the open trade on candle c.
+
+        check_upside=False on a pullback-fill candle: its high may have printed
+        before the fill, so target/trail are not checked (unless the 1-min
+        re-check can see the order). fill_level is that pullback price.
+        """
         p, e = self.p, self.trade.entry_price
+        if p.recheck_with_1min and self._ambiguous(c, check_upside):
+            walked = self._walk_1m(c, fill_level)
+            if walked == "closed":
+                return
+            if walked == "open":
+                return self._close_checks(c)
+            # no 1-min data: fall back to the conservative 5-min rules below
         # 1. intrabar stop: cost once trailed, else the max-SL cap
         if self.trailed and not p.trail_on_close and c.low <= e:
             return self._close(c, min(c.open, e), "trail_sl")
@@ -111,18 +133,80 @@ class LegSim:
         # 2. target
         if check_upside and c.high >= e + p.target_points:
             return self._close(c, max(c.open, e + p.target_points), "target")
+        # 3-5. candle-close stops, arm the trail, end of day
+        self._close_checks(c, arm_trail=check_upside)
+
+    def _close_checks(self, c, arm_trail=False):
+        p, e = self.p, self.trade.entry_price
         # 3. candle-close stops
         if c.close < self.bep - p.sl_buffer:
             return self._close(c, c.close, "trail_sl" if self.trailed else "sl_close")
         if self.trailed and p.trail_on_close and c.close <= e:
             return self._close(c, c.close, "trail_sl")
         # 4. arm the trail (effective from the next candle)
-        if check_upside and not self.trailed and c.high >= e + p.trail_trigger_points:
+        if arm_trail and not self.trailed and c.high >= e + p.trail_trigger_points:
             self.trailed = True
             self.log(c, "trail", f"high {c.high} >= {e + p.trail_trigger_points:.2f}, SL -> cost {e}")
         # 5. end of day
         if c.ts.time() >= p.square_off_time:
             self._close(c, c.close, "eod")
+
+    # ------------------------------------------------------------ 1-min re-check
+    def _stop_level(self):
+        p, e = self.p, self.trade.entry_price
+        if self.trailed and not p.trail_on_close:
+            return e, "trail_sl"
+        return e - p.max_sl_points, "max_sl"
+
+    def _ambiguous(self, c, check_upside):
+        """Does this candle's order of high and low change the result?"""
+        p, e = self.p, self.trade.entry_price
+        up = e + (p.target_points if self.trailed else min(p.target_points, p.trail_trigger_points))
+        if c.high < up:
+            return False
+        stop, _ = self._stop_level()
+        return c.low <= stop or not check_upside
+
+    def _minute_bars(self, c):
+        if self._minutes is None:
+            try:
+                self._minutes = list(self.minute_loader()) if self.minute_loader else []
+            except Exception as ex:          # network or file problem: fall back
+                self._minutes = []
+                self.log(c, "recheck_missing", f"1-min data unavailable: {ex}")
+        end = c.ts + timedelta(minutes=CANDLE_MINUTES)
+        return [b for b in self._minutes if c.ts <= b.ts < end]
+
+    def _walk_1m(self, c, fill_level=None):
+        """Replay candle c minute by minute. Returns "closed", "open" or None (no data)."""
+        bars = self._minute_bars(c)
+        if not bars:
+            self.log(c, "recheck_missing", "no 1-min candles for this candle; stop assumed first")
+            return None
+        p, t = self.p, self.trade
+        e = t.entry_price
+        start, upside = 0, True
+        if fill_level is not None:           # pullback: start at the fill minute
+            start = next((k for k, b in enumerate(bars) if b.low <= fill_level), 0)
+            upside = False                   # the fill minute's high may be before the fill
+        t.rechecked_1m = True
+        for b in bars[start:]:
+            stop, reason = self._stop_level()
+            if b.low <= stop:
+                self.log(c, "recheck_1m", f"1-min {b.hhmm}: low {b.low} hit {reason} {stop:.2f} first")
+                self._close(c, min(b.open, stop), reason)
+                return "closed"
+            if upside and b.high >= e + p.target_points:
+                self.log(c, "recheck_1m", f"1-min {b.hhmm}: high {b.high} hit target first")
+                self._close(c, max(b.open, e + p.target_points), "target")
+                return "closed"
+            if upside and not self.trailed and b.high >= e + p.trail_trigger_points:
+                self.trailed = True          # protects from the next minute on
+                self.log(c, "trail", f"1-min {b.hhmm}: high {b.high} >= "
+                                     f"{e + p.trail_trigger_points:.2f}, SL -> cost {e}")
+            upside = True
+        self.log(c, "recheck_1m", "1-min replay: no intrabar exit on this candle")
+        return "open"
 
     # ------------------------------------------------------------ step
     def step(self, i: int, block: str = None):
@@ -138,9 +222,13 @@ class LegSim:
                         and i + 1 < len(self.candles)
                         and is_signal(c, bep, p)):
                     gap = c.close - bep
+                    rng = c.high - c.low
                     if gap > p.max_signal_gap:
                         self.log(c, "ignored_gap",
                                  f"close {c.close} is {gap:.2f} above BEP {bep} (> {p.max_signal_gap})")
+                    elif p.max_signal_range > 0 and rng > p.max_signal_range:
+                        self.log(c, "ignored_range",
+                                 f"candle range {rng:.2f} (high {c.high} - low {c.low}) > {p.max_signal_range}")
                     elif self.skip_next:
                         self.skip_next = False
                         self.log(c, "skipped_after_max_sl",
@@ -176,7 +264,7 @@ class LegSim:
                     self._cancel()
                 elif c.low <= limit and block is None:
                     self._open(c, min(c.open, limit), "pullback")
-                    self._manage(c, check_upside=False)
+                    self._manage(c, check_upside=False, fill_level=limit)
                 else:
                     if c.low <= limit:
                         self._blocked(c, block)    # keeps waiting while the window lasts

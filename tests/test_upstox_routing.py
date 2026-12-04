@@ -49,3 +49,13 @@ def test_expired_contract_uses_expired_endpoint(monkeypatch):
     monkeypatch.setattr(data_sources.requests, "get", fake_get(calls, []))
     UpstoxSource("tok").candles("NSE_FO|1", "2026-11-20", "2026-11-20", expired=True)
     assert "/expired-instruments/historical-candle/NSE_FO%7C1/5minute/" in calls[0][0]
+
+
+def test_one_minute_candles_use_interval_1(monkeypatch):
+    calls = []
+    monkeypatch.setattr(data_sources.requests, "get", fake_get(calls, [
+        ["2026-11-27T09:16:00+05:30", 1, 2, 0.5, 1.5, 0, 0]]))
+    UpstoxSource("tok").candles("NSE_FO|1", "2026-11-27", "2026-11-27", interval=1)
+    assert "/minutes/1/2026-11-27/2026-11-27" in calls[0][0]
+    UpstoxSource("tok").candles("NSE_FO|1", "2026-11-27", "2026-11-27", interval=1, expired=True)
+    assert "/1minute/" in calls[1][0]

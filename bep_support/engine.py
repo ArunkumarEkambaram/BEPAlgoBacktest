@@ -13,7 +13,10 @@ def run_day(day: DayData, params: StrategyParams):
     for (strike, opt), candles in sorted(day.candles.items()):
         bep = day.beps.get(strike)
         if bep is not None and len(candles) >= 2:
-            sims.append(LegSim(candles, bep, params, strike, opt, day.date))
+            loader = None
+            if day.minute_loader is not None:
+                loader = (lambda s=strike, o=opt: day.minute_loader(s, o))
+            sims.append(LegSim(candles, bep, params, strike, opt, day.date, loader))
 
     day_events = _run(sims, day, params)
     for s in sims:

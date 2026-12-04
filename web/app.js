@@ -16,6 +16,8 @@ const PARAM_LABELS = {
   max_sl_points: "Max SL (pts from entry)",
   trail_trigger_points: "Trail to cost at + (pts)",
   trail_on_close: "Cost stop needs candle close",
+  max_signal_range: "Ignore if signal candle range > (pts, 0 = off)",
+  recheck_with_1min: "Re-check stop-vs-target candles with 1-min data",
   skip_after_max_sl: "After a Max SL hit, skip the next entry on that strike",
   max_trades_per_leg: "Max trades per strike side / day",
   max_trades_per_day: "No. of trades per day (0 = no limit)",
@@ -36,9 +38,9 @@ const PARAM_LABELS = {
   gst_pct: "GST (%)",
 };
 const PARAM_GROUPS = [
-  ["Entry & exit rules", ["max_signal_gap", "require_green", "entry_gap", "pullback_threshold", "wait_candles",
+  ["Entry & exit rules", ["max_signal_gap", "max_signal_range", "require_green", "entry_gap", "pullback_threshold", "wait_candles",
     "target_points", "sl_buffer", "max_sl_points", "trail_trigger_points", "trail_on_close",
-    "skip_after_max_sl"]],
+    "recheck_with_1min", "skip_after_max_sl"]],
   ["Session & daily risk", ["first_signal_time", "last_signal_time", "square_off_time", "max_trades_per_day", "max_trades_per_leg",
     "one_position_at_a_time", "max_profit_per_day", "max_loss_per_day", "square_off_on_day_limit", "lot_size", "lots"]],
   ["Trade charges", ["brokerage_per_order", "stt_sell_pct", "exchange_txn_pct", "sebi_fee_per_crore",
@@ -226,7 +228,8 @@ function renderChips(r) {
   };
   add("Exits", r.summary.exit_reasons, REASONS);
   add("Entries", r.summary.entry_types, { next_open: "next open", pullback: "pullback" });
-  add("Signals", r.funnel, { signal: "signals", ignored_gap: "ignored (gap)", no_pullback: "no pullback", opened_below_sl: "opened below SL", blocked: "blocked (open position or day stopped)", skipped_after_max_sl: "skipped after Max SL", entry: "entries" });
+  if (r.summary.rechecked_1m) add("1-min re-check", { trades: r.summary.rechecked_1m });
+  add("Signals", r.funnel, { signal: "signals", ignored_gap: "ignored (gap)", ignored_range: "ignored (candle range)", no_pullback: "no pullback", opened_below_sl: "opened below SL", blocked: "blocked (open position or day stopped)", skipped_after_max_sl: "skipped after Max SL", entry: "entries" });
 }
 
 /* ---------------- equity line ---------------- */
@@ -342,13 +345,14 @@ function renderTrades() {
     { key: "strike", label: "Strike", f: (v, r) => `${v} ${r.option_type}`, left: true },
     { key: "bep", label: "BEP", f: (v) => fmt(v) },
     { key: "signal_time", label: "Signal", left: true, f: (v, r) => `${v} @ ${fmt(r.signal_close)}` },
+    { key: "signal_range", label: "Sig range", f: (v) => fmt(v) },
     { key: "entry_type", label: "Entry type", left: true, f: (v) => (v === "next_open" ? "next open" : "pullback") },
     { key: "entry_time", label: "Entry", left: true, f: (v, r) => `${v} @ ${fmt(r.entry_price)}` },
     { key: "initial_sl", label: "SL (close)", f: (v) => fmt(v) },
     { key: "hard_sl", label: "Max SL", f: (v) => fmt(v) },
     { key: "target", label: "Target", f: (v) => fmt(v) },
     { key: "exit_time", label: "Exit", left: true, f: (v, r) => `${v} @ ${fmt(r.exit_price)}` },
-    { key: "exit_reason", label: "Reason", left: true, f: (v, r) => (REASONS[v] || v) + (r.trailed && v !== "trail_sl" ? " · trailed" : "") },
+    { key: "exit_reason", label: "Reason", left: true, f: (v, r) => (REASONS[v] || v) + (r.trailed && v !== "trail_sl" ? " · trailed" : "") + (r.rechecked_1m ? " · 1-min" : "") },
     { key: "points", label: "Points", f: (v) => signed(v), color: true },
     { key: "gross_pnl", label: "Gross", f: (v) => inr(v), color: true },
     { key: "charges", label: "Charges", f: (v) => "₹" + fmt(v) },
@@ -451,7 +455,7 @@ function drawLeg() {
     const xx = x(idx[t.exit_time] ?? candles.length - 1), xy = y(t.exit_price);
     s.append(svg("circle", { cx: xx, cy: xy, r: 5, fill: t.points >= 0 ? "var(--good)" : "var(--critical)", stroke: "var(--surface-1)", "stroke-width": 2 }));
   });
-  const sig = new Set(legData.events.filter((e) => e.kind === "signal" || e.kind === "ignored_gap" || e.kind === "skipped_after_max_sl").map((e) => e.time));
+  const sig = new Set(legData.events.filter((e) => e.kind === "signal" || e.kind === "ignored_gap" || e.kind === "ignored_range" || e.kind === "skipped_after_max_sl").map((e) => e.time));
   candles.forEach((c, i) => { if (sig.has(c.t)) s.append(svg("text", { x: x(i), y: y(c.l) + 14, "text-anchor": "middle", class: "lbl" }, "▲")); });
 
   // right-edge labels, nudged apart so they never overlap
