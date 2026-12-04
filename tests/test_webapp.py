@@ -14,6 +14,9 @@ def test_run_and_leg_chart():
     r = c.post("/api/run", json={"source": "csv", "csv_dir": SAMPLE,
                                  "params": {"wait_candles": "3"}}).get_json()
     assert r["summary"]["trades"] == len(r["trades"]) > 0
+    s = r["summary"]
+    assert round(s["gross_pnl"] - s["charges"], 2) == s["net_pnl"]
+    assert r["equity"][-1]["cum"] == s["net_pnl"]
     pull = [t for t in r["trades"] if t["entry_type"] == "pullback"]
     assert pull and pull[0]["entry_price"] == 155.0
 

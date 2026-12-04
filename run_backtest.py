@@ -89,7 +89,7 @@ def main(argv=None):
     for e in errors:
         print("  warning:", e)
 
-    print_summary(summarize(trades), signal_funnel(events))
+    print_summary(summarize(trades, events), signal_funnel(events))
     tpath, epath = export(trades, events, args.out)
     print(f"\nTrades -> {tpath}\nEvents -> {epath}")
 

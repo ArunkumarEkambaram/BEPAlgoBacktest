@@ -27,6 +27,7 @@ protects from the NEXT candle on. On a pullback-fill candle the target and
 trail are not checked (the high may have printed before the fill).
 """
 from .config import StrategyParams
+from .charges import trade_charges
 from .models import Candle, Event, Trade
 
 IDLE, PENDING, WAITING, IN_TRADE = "IDLE", "PENDING", "WAITING", "IN_TRADE"
@@ -61,9 +62,9 @@ class LegSim:
     def _cancel(self):
         self.state, self.signal, self.blocked_logged = IDLE, None, False
 
-    def _blocked(self, c):
+    def _blocked(self, c, reason):
         if not self.blocked_logged:
-            self.log(c, "blocked", "another position is open (one position at a time)")
+            self.log(c, "blocked", reason)
             self.blocked_logged = True
 
     def _open(self, c, price, entry_type):
@@ -84,9 +85,12 @@ class LegSim:
     def _close(self, c, price, reason):
         t = self.trade
         t.trailed = self.trailed
-        t.close(c.hhmm, price, reason, self.p.lot_size)
+        qty = self.p.lot_size * self.p.lots
+        fees = trade_charges(t.entry_price, round(price, 2), qty, self.p)["total"]
+        t.close(c.hhmm, price, reason, qty, fees)
         self.trades.append(t)
-        self.log(c, "exit", f"{reason} @ {t.exit_price} ({t.points:+.2f})")
+        self.log(c, "exit", f"{reason} @ {t.exit_price} ({t.points:+.2f} pts, "
+                            f"net Rs {t.net_pnl:+.2f} after Rs {t.charges:.2f} charges)")
         self.trade = None
         self.state = IDLE
 
@@ -116,8 +120,8 @@ class LegSim:
             self._close(c, c.close, "eod")
 
     # ------------------------------------------------------------ step
-    def step(self, i: int, can_enter: bool = True):
-        """Process candle i. can_enter=False vetoes a new entry on this candle."""
+    def step(self, i: int, block: str = None):
+        """Process candle i. A `block` reason vetoes any new entry on this candle."""
         c, p, bep = self.candles[i], self.p, self.bep
         reprocess = True
         while reprocess:
@@ -146,11 +150,11 @@ class LegSim:
                     self._cancel()
                     reprocess = True        # this candle may itself be a new signal
                 elif c.open - bep <= p.entry_gap:
-                    if can_enter:
+                    if block is None:
                         self._open(c, c.open, "next_open")
                         self._manage(c)     # filled at the open: whole candle counts
                     else:
-                        self._blocked(c)
+                        self._blocked(c, block)
                         self._cancel()      # the open has passed; signal dropped
                 else:
                     self.state = WAITING
@@ -161,12 +165,12 @@ class LegSim:
                 if c.ts.time() >= p.square_off_time:
                     self.log(c, "no_pullback", "square-off time reached while waiting")
                     self._cancel()
-                elif c.low <= limit and can_enter:
+                elif c.low <= limit and block is None:
                     self._open(c, min(c.open, limit), "pullback")
                     self._manage(c, check_upside=False)
                 else:
                     if c.low <= limit:
-                        self._blocked(c)    # keeps waiting while the window lasts
+                        self._blocked(c, block)    # keeps waiting while the window lasts
                     if i - self.signal[0] >= p.wait_candles:
                         self.log(c, "no_pullback",
                                  f"low {c.low} never filled at {limit:.2f} within {p.wait_candles} candle(s)")

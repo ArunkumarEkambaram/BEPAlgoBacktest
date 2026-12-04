@@ -178,10 +178,29 @@ def test_re_entry_after_exit_is_capped():
     assert len(trades) == P.max_trades_per_leg == 2
 
 
-def test_rupee_pnl_uses_lot_size():
+def test_pnl_is_net_of_charges():
+    # entry 152.5, exit 182.5 (target), 1 lot x 65 = 65 qty
     trades, _ = run(bars((148, 153, 146, 152), (152.5, 165, 151, 164), (164, 185, 163, 180),
                          (180, 181, 179, 180)))
-    assert trades[0].pnl == pytest.approx(30.0 * P.lot_size)
+    t = trades[0]
+    # buy 9,912.50  sell 11,862.50  turnover 21,775
+    # brokerage 40 + STT 11.8625 + exchange 7.6278 + SEBI 0.0218 + stamp 0.2974
+    # + GST 18% of (40 + 7.6278 + 0.0218) = 8.5769   -> 68.39
+    assert (t.qty, t.gross_pnl, t.charges, t.net_pnl) == (65, 1950.0, 68.39, 1881.61)
+
+
+def test_lots_multiply_quantity():
+    trades, _ = run(bars((148, 153, 146, 152), (152.5, 165, 151, 164), (164, 185, 163, 180),
+                         (180, 181, 179, 180)), StrategyParams(lots=2))
+    assert (trades[0].qty, trades[0].gross_pnl) == (130, 3900.0)
+
+
+def test_zero_rates_mean_no_charges():
+    free = StrategyParams(brokerage_per_order=0, stt_sell_pct=0, exchange_txn_pct=0,
+                          sebi_fee_per_crore=0, stamp_duty_buy_pct=0, gst_pct=0)
+    trades, _ = run(bars((148, 153, 146, 152), (152.5, 165, 151, 164), (164, 185, 163, 180),
+                         (180, 181, 179, 180)), free)
+    assert trades[0].charges == 0 and trades[0].net_pnl == trades[0].gross_pnl
 
 
 def test_no_entry_on_or_after_square_off_candle():
