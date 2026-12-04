@@ -30,6 +30,8 @@ def _run(sims, day, p: StrategyParams):
     """
     Step every leg candle by candle, so legs can block each other:
 
+    * Max trades per day: once that many trades have been entered (all
+      strikes together), no new entry that day.
     * One position at a time: the slot is busy for a whole candle if any trade
       is open at its start (a trade that exits on a candle frees the slot from
       the next candle).
@@ -73,8 +75,11 @@ def _run(sims, day, p: StrategyParams):
         check_limits(ts)
         for k in sorted((k for k in here if sims[k].state != IN_TRADE), key=rank):
             s = sims[k]
+            taken = sum(len(x.trades) + (x.state == IN_TRADE) for x in sims)
             if stopped:
                 block = "day stopped: " + stopped
+            elif p.max_trades_per_day > 0 and taken >= p.max_trades_per_day:
+                block = f"max trades per day reached ({p.max_trades_per_day})"
             elif p.one_position_at_a_time and busy:
                 block = "another position is open (one position at a time)"
             else:

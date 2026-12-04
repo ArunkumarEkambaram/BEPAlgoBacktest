@@ -99,3 +99,20 @@ def test_square_off_does_nothing_without_a_limit_hit():
     p = StrategyParams(max_loss_per_day=50000, square_off_on_day_limit=True)
     trades, _ = run_day(day({(25500, "CE"): LOSS, (25600, "CE"): RUNNING}), p)
     assert all(t.exit_reason != "day_limit" for t in trades)
+
+
+def test_max_trades_per_day_caps_all_strikes():
+    legs = {(25400 + 50 * k, "CE"): RUNNING for k in range(5)}
+    trades, events = run_day(day(legs), StrategyParams(max_trades_per_day=3))
+    assert len(trades) == 3
+    assert sum(e.kind == "blocked" and "max trades per day" in e.detail for e in events) == 2
+
+
+def test_max_trades_per_day_zero_means_no_limit():
+    legs = {(25400 + 50 * k, "CE"): RUNNING for k in range(5)}
+    trades, _ = run_day(day(legs), StrategyParams(max_trades_per_day=0))
+    assert len(trades) == 5
+
+
+def test_default_is_ten_trades_per_day():
+    assert StrategyParams().max_trades_per_day == 10

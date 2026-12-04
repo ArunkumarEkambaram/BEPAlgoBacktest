@@ -17,6 +17,7 @@ const PARAM_LABELS = {
   trail_trigger_points: "Trail to cost at + (pts)",
   trail_on_close: "Cost stop needs candle close",
   max_trades_per_leg: "Max trades per strike side / day",
+  max_trades_per_day: "No. of trades per day (0 = no limit)",
   one_position_at_a_time: "One position at a time (no new order while a trade is running)",
   first_signal_time: "First signal from (candle start)",
   last_signal_time: "No new signals after",
@@ -36,7 +37,7 @@ const PARAM_LABELS = {
 const PARAM_GROUPS = [
   ["Entry & exit rules", ["max_signal_gap", "require_green", "entry_gap", "pullback_threshold", "wait_candles",
     "target_points", "sl_buffer", "max_sl_points", "trail_trigger_points", "trail_on_close"]],
-  ["Session & daily risk", ["first_signal_time", "last_signal_time", "square_off_time", "max_trades_per_leg",
+  ["Session & daily risk", ["first_signal_time", "last_signal_time", "square_off_time", "max_trades_per_day", "max_trades_per_leg",
     "one_position_at_a_time", "max_profit_per_day", "max_loss_per_day", "square_off_on_day_limit", "lot_size", "lots"]],
   ["Trade charges", ["brokerage_per_order", "stt_sell_pct", "exchange_txn_pct", "sebi_fee_per_crore",
     "stamp_duty_buy_pct", "gst_pct"]],

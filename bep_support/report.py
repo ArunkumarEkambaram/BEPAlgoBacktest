@@ -85,6 +85,7 @@ RULES = [
     ("Session", "No new signals after (candle start)", "last_signal_time"),
     ("Session", "Square off open trades on this candle", "square_off_time"),
     ("Risk", "Max trades per strike side per day", "max_trades_per_leg"),
+    ("Risk", "Max trades per day, all strikes (0 = no limit)", "max_trades_per_day"),
     ("Risk", "One position at a time", "one_position_at_a_time"),
     ("Risk", "Max profit per day (Rs net, 0 = off)", "max_profit_per_day"),
     ("Risk", "Max loss per day (Rs net, 0 = off)", "max_loss_per_day"),
