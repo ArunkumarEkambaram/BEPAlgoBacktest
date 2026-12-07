@@ -7,6 +7,7 @@ const state = { run: null, sort: { key: null, dir: 1 }, selected: null };
 
 const PARAM_LABELS = {
   require_green: "Signal candle must be green",
+  from_above: "BEP tested from above only (ignore a cross up from below)",
   max_signal_gap: "Ignore if close > BEP + (pts)",
   entry_gap: "Enter at next open (or confirmation close) if within BEP + (pts)",
   pullback_threshold: "Else wait for BEP + (pts)",
@@ -40,7 +41,7 @@ const PARAM_LABELS = {
   gst_pct: "GST (%)",
 };
 const PARAM_GROUPS = [
-  ["Entry & exit rules", ["max_signal_gap", "max_signal_range", "require_green", "confirm_entry", "entry_gap", "pullback_threshold", "wait_candles",
+  ["Entry & exit rules", ["max_signal_gap", "max_signal_range", "require_green", "from_above", "confirm_entry", "entry_gap", "pullback_threshold", "wait_candles",
     "target_points", "sl_buffer", "sl_candle_minutes", "max_sl_points", "trail_trigger_points", "trail_on_close",
     "recheck_with_1min", "skip_after_max_sl"]],
   ["Session & daily risk", ["first_signal_time", "last_signal_time", "square_off_time", "max_trades_per_day", "max_trades_per_leg",
@@ -238,7 +239,7 @@ function renderChips(r) {
   add("Exits", r.summary.exit_reasons, REASONS);
   add("Entries", r.summary.entry_types, ENTRY_TYPES);
   if (r.summary.rechecked_1m) add("1-min re-check", { trades: r.summary.rechecked_1m });
-  add("Signals", r.funnel, { signal: "signals", ignored_gap: "ignored (gap)", ignored_range: "ignored (candle range)", no_pullback: "no pullback", opened_below_sl: "opened below SL", not_confirmed: "not confirmed (closed ≤ BEP)", blocked: "blocked (open position or day stopped)", skipped_after_max_sl: "skipped after Max SL", entry: "entries" });
+  add("Signals", r.funnel, { signal: "signals", ignored_from_below: "ignored (crossed from below)", ignored_gap: "ignored (gap)", ignored_range: "ignored (candle range)", no_pullback: "no pullback", opened_below_sl: "opened below SL", not_confirmed: "not confirmed (closed ≤ BEP)", blocked: "blocked (open position or day stopped)", skipped_after_max_sl: "skipped after Max SL", entry: "entries" });
 }
 
 /* ---------------- equity line ---------------- */
@@ -464,7 +465,7 @@ function drawLeg() {
     const xx = x(idx[t.exit_time] ?? candles.length - 1), xy = y(t.exit_price);
     s.append(svg("circle", { cx: xx, cy: xy, r: 5, fill: t.points >= 0 ? "var(--good)" : "var(--critical)", stroke: "var(--surface-1)", "stroke-width": 2 }));
   });
-  const sig = new Set(legData.events.filter((e) => e.kind === "signal" || e.kind === "ignored_gap" || e.kind === "ignored_range" || e.kind === "skipped_after_max_sl").map((e) => e.time));
+  const sig = new Set(legData.events.filter((e) => e.kind === "signal" || e.kind === "ignored_gap" || e.kind === "ignored_from_below" || e.kind === "ignored_range" || e.kind === "skipped_after_max_sl").map((e) => e.time));
   candles.forEach((c, i) => { if (sig.has(c.t)) s.append(svg("text", { x: x(i), y: y(c.l) + 14, "text-anchor": "middle", class: "lbl" }, "▲")); });
 
   // right-edge labels, nudged apart so they never overlap

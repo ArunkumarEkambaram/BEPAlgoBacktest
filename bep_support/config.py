@@ -14,6 +14,11 @@ class StrategyParams:
     # Candle LOW <= BEP and CLOSE > BEP.  Set require_green=True to also
     # demand CLOSE > OPEN.
     require_green: bool = False
+    # BEP must be tested FROM ABOVE (the live BEP Upstox app's rule, user 6 Dec 2026): the previous candle
+    # closed above BEP (a pullback touch; the 09:15 candle counts when it OPENED above BEP), or exactly one
+    # candle closed at / below BEP and the candle before it closed above BEP (a failed breakdown).
+    # A cross up from below (e.g. below BEP all morning, then a close above) is a breakout -> ignored.
+    from_above: bool = True
 
     # Ignore the signal when the signal candle closes more than this above BEP.
     #   BEP 150, close 166 -> 16 > 15 -> ignored.
