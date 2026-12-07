@@ -74,6 +74,7 @@ def write_csv(rows: list, cls, path: str):
 # (section, rule in words, setting name) — the order rules are listed in events.csv
 RULES = [
     ("Entry", "Signal candle must be green (close > open)", "require_green"),
+    ("Entry", "BEP tested from above only (a cross up from below is ignored)", "from_above"),
     ("Entry", "Ignore signal if it closes more than this above BEP (pts)", "max_signal_gap"),
     ("Entry", "Confirmation entry: buy at the next candle's close, only if it closes above BEP", "confirm_entry"),
     ("Entry", "Buy at next candle open (or confirmation close) if within BEP + (pts)", "entry_gap"),

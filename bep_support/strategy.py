@@ -20,6 +20,10 @@ Max SL      LOW <= entry - 15                           -> exit at entry - 15 (i
 Target      HIGH >= entry + 30                          -> exit at entry + 30.
 Trail       HIGH >= entry + 20 (152.5 -> 172.5)         -> stop moves to cost (152.5).
 EOD         Any open trade is closed at the square-off candle's close.
+From above  (from_above, default on) BEP must be tested from above: the previous
+            candle closed above BEP (the 09:15 candle: opened above), or one
+            candle closed below and the one before closed above. A cross up
+            from below is a breakout -> ignored_from_below.
 Range       (max_signal_range) signal candle HIGH - LOW above it -> ignore.
 1-min       (recheck_with_1min) a candle that hits both a stop and the
             target/trail trigger is replayed on 1-min candles.
@@ -35,18 +39,46 @@ conservatively: stops before target, and a trail armed on a candle only
 protects from the NEXT candle on. On a pullback-fill candle the target and
 trail are not checked (the high may have printed before the fill).
 """
-from datetime import timedelta
+from datetime import time, timedelta
 
 from .config import CANDLE_MINUTES, StrategyParams
 from .charges import trade_charges
 from .models import Candle, Event, Trade
 
+SESSION_OPEN = time(9, 15)       # the day's first 5-min candle
 IDLE, PENDING, WAITING, IN_TRADE = "IDLE", "PENDING", "WAITING", "IN_TRADE"
 
 
 def is_signal(c: Candle, bep: float, p: StrategyParams) -> bool:
     crossed = c.low <= bep < c.close
     return crossed and (c.close > c.open or not p.require_green)
+
+
+def _next_to(a: Candle, b: Candle) -> bool:
+    """Candle a is the 5-min candle just before b."""
+    return a.ts + timedelta(minutes=CANDLE_MINUTES) == b.ts
+
+
+def came_from_above(candles: list, i: int, bep: float, first_time) -> bool:
+    """The price was above BEP before candle i (from_above rule): the previous candle closed above BEP
+    (pullback touch), or only that one candle closed at / below BEP and the one before it closed above
+    (failed breakdown). The day's first candle counts when it opened above BEP. Gaps in the 5-min
+    sequence count as unknown (False)."""
+    c = candles[i]
+
+    def opened_above_first(k):
+        return candles[k].ts.time() == first_time and candles[k].open > bep
+
+    if opened_above_first(i):
+        return True
+    if i < 1 or not _next_to(candles[i - 1], c):
+        return False
+    prev = candles[i - 1]
+    if prev.close > bep:
+        return True
+    if opened_above_first(i - 1):
+        return True
+    return i >= 2 and _next_to(candles[i - 2], prev) and candles[i - 2].close > bep
 
 
 class LegSim:
@@ -259,7 +291,11 @@ class LegSim:
                         and is_signal(c, bep, p)):
                     gap = c.close - bep
                     rng = c.high - c.low
-                    if gap > p.max_signal_gap:
+                    if p.from_above and not came_from_above(self.candles, i, bep, SESSION_OPEN):
+                        self.log(c, "ignored_from_below",
+                                 f"close {c.close}, BEP {bep}: crossed up from below (not a test of BEP from "
+                                 "above), a breakout - ignored")
+                    elif gap > p.max_signal_gap:
                         self.log(c, "ignored_gap",
                                  f"close {c.close} is {gap:.2f} above BEP {bep} (> {p.max_signal_gap})")
                     elif p.max_signal_range > 0 and rng > p.max_signal_range:
