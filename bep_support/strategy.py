@@ -21,9 +21,10 @@ Target      HIGH >= entry + 30                          -> exit at entry + 30.
 Trail       HIGH >= entry + 20 (152.5 -> 172.5)         -> stop moves to cost (152.5).
 EOD         Any open trade is closed at the square-off candle's close.
 From above  (from_above, default on) BEP must be tested from above: the previous
-            candle closed above BEP (the 09:15 candle: opened above), or one
-            candle closed below and the one before closed above. A cross up
-            from below is a breakout -> ignored_from_below.
+            candle stayed clear above BEP (low > BEP; the 09:15 candle: opened
+            above), or one candle closed below and the one before it was clear
+            above. A cross up from below, or a touch right after one, is a
+            breakout -> ignored_from_below (only a later pullback counts).
 Range       (max_signal_range) signal candle HIGH - LOW above it -> ignore.
 1-min       (recheck_with_1min) a candle that hits both a stop and the
             target/trail trigger is replayed on 1-min candles.
@@ -60,10 +61,11 @@ def _next_to(a: Candle, b: Candle) -> bool:
 
 
 def came_from_above(candles: list, i: int, bep: float, first_time) -> bool:
-    """The price was above BEP before candle i (from_above rule): the previous candle closed above BEP
-    (pullback touch), or only that one candle closed at / below BEP and the one before it closed above
-    (failed breakdown). The day's first candle counts when it opened above BEP. Gaps in the 5-min
-    sequence count as unknown (False)."""
+    """The price was above BEP before candle i (from_above rule, the BEP Upstox app's rule of 7 Dec 2026):
+    the previous candle stayed clear above BEP (low > BEP: a pullback touch; a candle that broke out from
+    below or touched BEP itself does not count), or only that one candle closed at / below BEP and the one
+    before it was clear above BEP (failed breakdown). The day's first candle counts when it opened above
+    BEP. Gaps in the 5-min sequence count as unknown (False)."""
     c = candles[i]
 
     def opened_above_first(k):
@@ -75,10 +77,10 @@ def came_from_above(candles: list, i: int, bep: float, first_time) -> bool:
         return False
     prev = candles[i - 1]
     if prev.close > bep:
-        return True
+        return prev.low > bep                 # clear above; a breakout / touch candle is not "above"
     if opened_above_first(i - 1):
         return True
-    return i >= 2 and _next_to(candles[i - 2], prev) and candles[i - 2].close > bep
+    return i >= 2 and _next_to(candles[i - 2], prev) and candles[i - 2].low > bep
 
 
 class LegSim:

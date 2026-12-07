@@ -15,7 +15,7 @@ Example: **25500CE, BEP = 150**, 5-minute candles.
 | Step | Rule | Example |
 |---|---|---|
 | Signal | A candle trades at/below BEP (LOW ≤ BEP) and **closes above** BEP | crosses 150, closes 152 |
-| From above | BEP must be tested **from above**: the previous candle closed above BEP (a pullback touch; a 09:15 candle counts when it opened above BEP), or exactly one candle closed at/below BEP and the one before it closed above (a failed breakdown). A cross up from below is a breakout → ignored (`ignored_from_below`). Same rule as the live BEP Upstox app (6 Dec 2026). Off with `--from-above false` / the checkbox. | below BEP all morning, then a close above → ignored |
+| From above | BEP must be tested **from above**: the previous candle stayed **clear above** BEP (low > BEP: a pullback touch; a 09:15 candle counts when it opened above BEP), or exactly one candle closed at/below BEP and the one before it was clear above (a failed breakdown). A cross up from below is a breakout → ignored (`ignored_from_below`), and so is a touch right after it: only a later pullback counts. Same rule as the live BEP Upstox app (6 Dec 2026, tightened 7 Dec). Off with `--from-above false` / the checkbox. | below BEP all morning, then a close above → ignored |
 | Gap filter | Signal candle closes **more than 15** above BEP → ignore | close > 165 → ignored *(b)* |
 | Entry: near | Next candle OPEN ≤ BEP + 10 → buy at that open | close 152, next open 152.5 → buy 152.5 *(a)* |
 | Entry: far | Next candle OPEN > BEP + 10 → wait for price to come back to BEP + 5 and buy there | close 161 → buy at 155 *(c)* |

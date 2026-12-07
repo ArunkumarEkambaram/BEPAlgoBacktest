@@ -1,4 +1,4 @@
-"""BEP tested from above only (the BEP Upstox app's rule, user 6 Dec 2026), BEP 150."""
+"""BEP tested from above only (the BEP Upstox app's rule, user 6 Dec 2026; tightened 7 Dec), BEP 150."""
 from datetime import datetime, timedelta
 
 import pytest
@@ -59,3 +59,24 @@ def test_0915_open_above():
 def test_dip_on_0915_opened_above_then_reclaim():
     # 09:15 opened above BEP, closed below; 09:20 closes back above -> failed breakdown
     assert kinds(bars((155, 156, 146, 148), (148, 153, 147, 152), (152, 154, 151, 153))) == [("09:20", "signal")]
+
+
+def test_touch_right_after_a_breakout_is_ignored():
+    # 7 Dec 25750CE: below, breakout candle (crosses up), next candle touches BEP: not from above
+    k = kinds(bars((145, 147, 140, 141), (141, 152, 140, 151), (151, 156, 149, 155), (155, 157, 153, 156),
+                   start="09:20"))
+    assert k == [("09:25", "ignored_from_below"), ("09:30", "ignored_from_below")]
+
+
+def test_pullback_after_a_breakout_with_a_clear_candle_between():
+    # 7 Dec 25750PE: breakout, a candle clear above BEP, then the pullback touch -> support
+    k = kinds(bars((145, 147, 140, 141), (141, 152, 140, 151), (151, 158, 152, 157), (157, 158, 149, 153),
+                   (153, 156, 152, 155), start="09:20"))
+    assert k == [("09:25", "ignored_from_below"), ("09:35", "signal")]
+
+
+def test_failed_breakdown_needs_a_clear_candle_before_the_dip():
+    # breakout candle, one close below, back above: the candle before the dip was not clear of BEP
+    k = kinds(bars((145, 147, 140, 141), (141, 152, 140, 151), (151, 152, 146, 148), (148, 154, 145, 153),
+                   (153, 156, 152, 155), start="09:20"))
+    assert k == [("09:25", "ignored_from_below"), ("09:35", "ignored_from_below")]
